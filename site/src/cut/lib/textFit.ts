@@ -33,12 +33,30 @@ function measureCtx(): CanvasRenderingContext2D | null {
   return measured;
 }
 
-/** Whether the page's own faces have finished loading. A line measured against
- * a fallback face is measured again once the real one arrives, so an early
- * paint never pins a wrap that the loaded font would not have produced. */
-function facesReady(): boolean {
+/** Faces this page has been asked to fetch for a measurement. */
+const asked = new Set<string>();
+
+/** Whether the page's own faces have finished loading — with `cssFont`, that
+ * face in particular. A line measured against a fallback face is measured
+ * again once the real one arrives, so an early paint never pins a wrap that
+ * the loaded font would not have produced. The page reads "loaded" while a
+ * face nobody has asked for yet sits unloaded (a project's first paint), so
+ * the face is checked on its own and asked for when it is missing. */
+function facesReady(cssFont?: string, text?: string): boolean {
   const fonts = typeof document === "undefined" ? undefined : document.fonts;
-  return !fonts || fonts.status === "loaded";
+  if (!fonts) return true;
+  if (fonts.status !== "loaded") return false;
+  if (!cssFont || !fonts.check) return true;
+  try {
+    if (fonts.check(cssFont, text)) return true;
+  } catch {
+    return true;
+  }
+  if (!asked.has(cssFont)) {
+    asked.add(cssFont);
+    void fonts.load(cssFont, text).catch(() => {});
+  }
+  return false;
 }
 
 const widths = new Map<string, number>();
@@ -46,7 +64,25 @@ const widths = new Map<string, number>();
  * still loading was read as its fallback, so the page finishing a load drops
  * the readings before anything reads them again. */
 const lifts = new Map<string, number>();
-if (typeof document !== "undefined") document.fonts?.addEventListener?.("loadingdone", () => lifts.clear());
+/** Bumped each time the page finishes loading faces, so a title measured
+ * against a fallback re-renders and is measured again (`subscribeFaceLoads`). */
+let faceLoads = 0;
+const faceListeners = new Set<() => void>();
+if (typeof document !== "undefined") {
+  document.fonts?.addEventListener?.("loadingdone", () => {
+    lifts.clear();
+    faceLoads += 1;
+    for (const changed of faceListeners) changed();
+  });
+}
+
+/** For `useSyncExternalStore`: a count that moves whenever faces finish
+ * loading, so whatever laid text out re-lays it in the real face. */
+export function subscribeFaceLoads(changed: () => void): () => void {
+  faceListeners.add(changed);
+  return () => faceListeners.delete(changed);
+}
+export const faceLoadCount = (): number => faceLoads;
 
 /**
  * Drop every measurement taken so far.
@@ -74,7 +110,7 @@ export function measureLine(
   tracking = 0
 ): number {
   if (!text) return 0;
-  const key = `${facesReady() ? 1 : 0}|${cssFont}|${tracking}|${text}`;
+  const key = `${facesReady(cssFont, text) ? 1 : 0}|${cssFont}|${tracking}|${text}`;
   const hit = widths.get(key);
   if (hit !== undefined) return hit;
   const ctx = measureCtx();

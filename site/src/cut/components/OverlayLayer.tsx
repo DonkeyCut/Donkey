@@ -41,7 +41,7 @@ import {
   SHADOW,
   wordDrawCss,
 } from "@/cut/lib/textRender";
-import { cycleFaceAt, fitTextToFrame, textBoxSize, textFontOf, textLineLift } from "@/cut/lib/textFit";
+import { cycleFaceAt, faceLoadCount, fitTextToFrame, subscribeFaceLoads, textBoxSize, textFontOf, textLineLift } from "@/cut/lib/textFit";
 import {
   behindSubjectOverlay,
   clampKeyPos,
@@ -757,6 +757,9 @@ const OverlayItem = memo(function OverlayItem({
   // line is wider than the room the frame leaves it. The export's painter
   // breaks the same lines in the same places; editing shows the raw text, so
   // the box holds what the author typed.
+  // A title first measured against a fallback face is measured again once
+  // its own face arrives.
+  useSyncExternalStore(subscribeFaceLoads, faceLoadCount, faceLoadCount);
   const drawnText = !isTextOverlay(o) ? "" : editing ? o.text : fitTextToFrame(o, frame.w, frame.h);
 
   // Publish this element's box so a sibling drag can align to it.
