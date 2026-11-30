@@ -71,6 +71,7 @@ const faceListeners = new Set<() => void>();
 if (typeof document !== "undefined") {
   document.fonts?.addEventListener?.("loadingdone", () => {
     lifts.clear();
+    settled = new WeakMap();
     faceLoads += 1;
     for (const changed of faceListeners) changed();
   });
