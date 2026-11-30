@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs the site's test suite for a deploy.
+# Runs the site's test suite for a deploy or the nightly evals.
 #
-# A test that hangs on the runner holds the deploy until its time limit. Three
+# A test that hangs on the runner holds the job until its time limit. Four
 # did in November 2026, each inside an ffmpeg call in the export tests, and
 # none reproduced in about ninety reruns. So a watchdog runs beside the suite:
 # it writes down what a long-running ffmpeg or ffprobe, or a silent suite, is

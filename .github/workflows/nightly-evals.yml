@@ -37,7 +37,7 @@ jobs:
   units:
     name: Units and pure evals
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -71,8 +71,11 @@ jobs:
       - name: Build ChatGPT widget
         run: npm run chatgpt:build
 
+      # Each attempt stops at ten minutes, and a failed one runs once more
+      # (scripts/ci-site-tests.sh says why).
       - name: Unit tests
-        run: npm test
+        timeout-minutes: 25
+        run: ../scripts/ci-site-tests.sh
 
       - name: Caption timing
         if: always()
