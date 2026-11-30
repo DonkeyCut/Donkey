@@ -4218,6 +4218,14 @@ export const useEditor = create<EditorState>((baseSet, get, api) => {
       // A still has none either; a bound recording counts as the clip's sound.
       if (!span || (assetIsSilent(span.asset) && !soundSourceOf(span.asset, assets).bound)) return;
       push();
+      // The lowest soundtrack lane free across the clip's span, so the sound
+      // never lands on top of music already there (and hides under it).
+      const len = span.len;
+      let lane = 0;
+      for (const all = get().audioClips; ; lane++) {
+        const taken = footprints(all.filter((a) => (a.lane ?? 0) === lane));
+        if (nextFreeStart(taken, span.start, len) < span.start + 1e-3) break;
+      }
       const audio: AudioClip = {
         id: uid(),
         assetId: clip.assetId,
@@ -4225,6 +4233,7 @@ export const useEditor = create<EditorState>((baseSet, get, api) => {
         in: clip.in,
         out: clip.out,
         volume: 1,
+        ...(lane > 0 ? { lane } : {}),
         // Carry the clip's rate so the detached track keeps the muted picture's
         // length and stays in sync (an AudioClip plays at its own `speed`).
         ...(clipSpeed(clip) !== 1 ? { speed: clipSpeed(clip) } : {}),
