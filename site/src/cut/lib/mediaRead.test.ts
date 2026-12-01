@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { stubModule } from "@/lib/testing/stubModule";
 import { CHUNK_SIZE } from "./chunkCache";
-import { hasUndecodableVideo, probeMediaFile, readMediaFileSize, spsHooks, UnreadableMediaError, urlParallelism, videoTrackOf } from "./mediaRead";
+import { hasUndecodableVideo, openMedia, probeMediaFile, readMediaFileSize, spsHooks, UnreadableMediaError, urlParallelism, videoTrackOf } from "./mediaRead";
 
 /** What the stubbed browser decodes; each test sets it. */
 let decodes = { h264: true, aac: true };
@@ -154,4 +154,47 @@ describe("url reads", () => {
       }
     });
   }
+});
+
+describe("file reads", () => {
+  test("a readahead the file refuses stays out of unhandled rejections", async () => {
+    // A picked file the browser can no longer read (moved, iCloud-evicted)
+    // answers the first bytes, then refuses the readahead behind them.
+    const head = new Uint8Array(64 * 1024);
+    const unreadable = new DOMException("The I/O read operation failed.", "NotReadableError");
+    class FadingFile extends Blob {
+      slice(): Blob {
+        let served = false;
+        const stream = () =>
+          new ReadableStream<Uint8Array>({
+            pull: (c) => {
+              if (served) {
+                c.error(unreadable);
+                return;
+              }
+              served = true;
+              c.enqueue(head);
+            },
+          });
+        return { stream, arrayBuffer: () => Promise.reject(unreadable) } as unknown as Blob;
+      }
+    }
+
+    // Collect what escapes while the readahead fails.
+    const escaped: unknown[] = [];
+    const onRejection = (reason: unknown) => escaped.push(reason);
+    process.on("unhandledRejection", onRejection);
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    const input = openMedia(new FadingFile([new Uint8Array(8 * 2 ** 20)]));
+    try {
+      const source = input.source as unknown as { _read: (s: number, e: number, min: number, max: number) => Promise<unknown> };
+      await source._read(0, 16, 0, Infinity);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(escaped).toEqual([]);
+    } finally {
+      input.dispose();
+      warned.mockRestore();
+      process.off("unhandledRejection", onRejection);
+    }
+  });
 });

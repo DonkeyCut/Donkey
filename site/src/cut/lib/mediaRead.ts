@@ -48,6 +48,7 @@ import { probeColor, probeMissingColors, rangeOfBlob, withFoundColors, type Colo
 import { pictureAssetIds, type ItemLists } from "./itemKinds";
 import { allowance, holdMemory } from "./memoryBudget";
 import "./mediabunnyLog";
+import { reportSwallowed } from "./report";
 import { SpsColorRewriter, descriptionLengthSize, spsCodecOf, tagsOfColorSpace } from "./spsColor";
 import { foldPeaks } from "./waveform";
 
@@ -227,6 +228,15 @@ const READERS = 16;
  */
 const READ_CACHE = 8 * 2 ** 20;
 
+/**
+ * A file's readahead failed with nothing awaiting its bytes. A picked file the
+ * browser can no longer read — moved, edited, or evicted to iCloud — refuses
+ * with `NotReadableError`, and mediabunny rethrows that as an unhandled
+ * rejection. The next read of that range asks the file again and rejects into
+ * a caller that handles it, so this one is only recorded.
+ */
+const fileReadaheadFailed = (err: unknown): void => reportSwallowed("file readahead failed", err);
+
 /** Readers open right now, for the memory report. */
 let openReaders = 0;
 
@@ -268,7 +278,7 @@ export function openMedia(src: string | Blob): Input {
           maxCacheSize,
         });
   } else {
-    source = new BlobSource(blob, { maxCacheSize });
+    source = new BlobSource(blob, { maxCacheSize, handleUnhandledError: fileReadaheadFailed });
   }
   const input = new Input({ formats: ALL_FORMATS, source });
   // The cache lives inside the source, where nothing can ask it how big it has
