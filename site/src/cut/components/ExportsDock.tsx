@@ -32,7 +32,7 @@ import { openUpgrade } from "@/cut/lib/upgrade";
 import { projectHref, useCutBase } from "@/cut/lib/nav";
 import { cn } from "@/lib/utils";
 import { useDescribeError } from "@/i18n/describeError";
-import { exportsDockOpen, inFlightCount, type DockChoice } from "@/cut/lib/exportsDockView";
+import { dockStatus, exportsDockOpen, inFlightCount, type DockChoice } from "@/cut/lib/exportsDockView";
 
 /** Where the dock floats: the window's corner, or the timeline's inside a project. */
 export type DockPlacement = "window" | "timeline";
@@ -78,7 +78,7 @@ export function ExportsDock({ placement }: { placement: DockPlacement }) {
 
   // The dock opens while work is in flight and rests on its header once it
   // settles; a new export clears whatever was toggled for the last one.
-  const statuses = items.map((i) => i.data.status);
+  const statuses = items.map((i) => dockStatus(i.data));
   const inFlight = inFlightCount(statuses);
   const lastInFlight = useRef(inFlight);
   useEffect(() => {
@@ -105,8 +105,8 @@ export function ExportsDock({ placement }: { placement: DockPlacement }) {
   const settled = items.filter(
     (i) => i.data.status === "done" || i.data.status === "error"
   ).length;
-  const done = items.filter((i) => i.data.status === "done").length;
-  const failed = items.filter((i) => i.data.status === "error").length;
+  const failed = statuses.filter((s) => s === "error").length;
+  const done = settled - failed;
   const multi = items.length > 1;
 
   return (
@@ -199,9 +199,9 @@ function FailureText({ text, code }: { text: string; code?: string }) {
   return (
     <div className="text-[11px] leading-snug text-destructive">
       {code === "daily_render_limit" ? (
-        <p title={text}>{t("dailyLimit")}</p>
+        <p>{t("dailyLimit")}</p>
       ) : (
-        <p className="line-clamp-4 break-words" title={text}>{text}</p>
+        <p className="break-words">{text}</p>
       )}
       {code === "daily_render_limit" && (
         <Button size="xs" className="mt-1.5" onClick={seePlans}>
@@ -215,7 +215,9 @@ function FailureText({ text, code }: { text: string; code?: string }) {
 /** The day's render limit is a plan's; the wall lays the plans out. A surface
  * without the dialog (the ChatGPT card) opens the page that sells them. */
 function seePlans() {
-  if (!openUpgrade("plans", "render_limit")) window.open(creditsUrl(), "_blank", "noreferrer");
+  if (!openUpgrade("plans", "render_limit")) {
+    window.open(creditsUrl(), "_blank", "noreferrer");
+  }
 }
 
 function ExportRow({ job }: { job: ExportJob }) {

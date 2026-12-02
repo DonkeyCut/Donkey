@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { exportsDockOpen } from "./exportsDockView";
+import { dockStatus, exportsDockOpen } from "./exportsDockView";
 
 test("the dock opens while work is in flight and rests closed once it settles", () => {
   // A dock full of finished files sits over the chat composer, so it opens
@@ -16,4 +16,13 @@ test("a failed export keeps the dock open until it is dismissed", () => {
   // person never saw that the day's limit had stopped it.
   expect(exportsDockOpen(["done", "error"], null)).toBe(true);
   expect(exportsDockOpen(["error"], "closed")).toBe(false);
+});
+
+test("a canceled export lets the dock rest closed", () => {
+  // A cancel settles the row as an error; the person stopped it, so the dock
+  // must not hold open over it or count it as failed.
+  const canceled = dockStatus({ status: "error", errorCode: "export_canceled" });
+  expect(canceled).toBe("canceled");
+  expect(exportsDockOpen([canceled], null)).toBe(false);
+  expect(dockStatus({ status: "error", errorCode: "daily_render_limit" })).toBe("error");
 });

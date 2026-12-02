@@ -11,7 +11,7 @@ import { runImportUrlJob } from "./importUrlJob";
 import { runTurnJob } from "./turnJob";
 import { runCommandJob } from "./commandJob";
 import { EDITOR_BATCH, WORKER_BATCH } from "../server/cloud/batchKinds";
-import { DEFAULT_MAX_RUNTIME_MS, DRAIN_MS, MAX_RUNTIME_MS } from "./jobLimits";
+import { DEFAULT_MAX_RUNTIME_MS, DRAIN_MS, JOB_TIMED_OUT, MAX_RUNTIME_MS } from "./jobLimits";
 import { describeRuntime, installHeadlessRuntime } from "../lib/headless/runtime";
 import { deleteObjects } from "./r2";
 import { failedJobFate, InputFault, staleRunningFate, TAB_EXPORT_SILENCE_MS } from "./settle";
@@ -31,7 +31,7 @@ import { failureCode, UserError } from "../lib/userError";
 const MAX_RUNNING = 1;
 
 // The failures the loop itself writes to a row.
-const RAN_TOO_LONG = new UserError("job_timed_out", "The job ran too long and was stopped.");
+const RAN_TOO_LONG = new UserError(JOB_TIMED_OUT, "The job ran too long and was stopped.");
 // A bare network rejection reads as "fetch failed" and says nothing to
 // whoever asked for the render. The row carries words instead.
 const UNREACHABLE = new UserError("render_unreachable", "Could not reach the service — the render stopped. Try it again.");

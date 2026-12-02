@@ -44,13 +44,15 @@ describe("cutLimitsForTier", () => {
 describe("dailyRenderWhere", () => {
   // ChatGPT's image links failed to import seven times for one free user and
   // the failures used up the day's exports; a job that failed costs nothing.
-  test("counts the last day's asked-for renders that did not fail", () => {
+  // A job stopped at the runtime limit held a worker the whole time, so it
+  // counts: otherwise a free account could queue timeouts all day.
+  test("counts the last day's asked-for renders that did not fail or ran too long", () => {
     const now = Date.parse("2026-12-01T05:17:27Z");
     expect(dailyRenderWhere("u1", now)).toEqual({
       userId: "u1",
       kind: { in: ["export", "import_url", "convert"] },
       createdAt: { gte: new Date("2026-11-30T05:17:27Z") },
-      error: null,
+      OR: [{ error: null }, { result: { path: ["errorCode"], equals: "job_timed_out" } }],
     });
   });
 });

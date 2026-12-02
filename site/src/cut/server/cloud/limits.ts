@@ -4,6 +4,7 @@ import { getGlobalSetting } from "@/lib/config/effective";
 import { isDonkeySuperUser } from "@/lib/super-user";
 import { prisma } from "@/lib/prisma";
 import { EDITOR_BATCH, WORKER_BATCH } from "./batchKinds";
+import { JOB_TIMED_OUT } from "../../worker/jobLimits";
 
 // Cut web mode's cost ceilings by account tier. Storage bounds R2; the daily
 // render cap bounds worker CPU (exports + URL imports — hover previews are
@@ -131,13 +132,14 @@ export async function liveJobCheck(userId: string): Promise<Response | null> {
  * asked for, so nothing the user does to the dock changes the count; a job
  * that failed brought back nothing, so it costs the user nothing. The worker
  * writes `error` only on a failure — a cancel and a dismissal leave it alone,
- * and a retry clears it — so a null error is a job that hasn't failed. */
+ * and a retry clears it — so a null error is a job that hasn't failed. A job
+ * stopped at the runtime limit still counts: it held a worker the whole time. */
 export function dailyRenderWhere(userId: string, now = Date.now()) {
   return {
     userId,
     kind: { in: COUNTED_JOB_KINDS },
     createdAt: { gte: new Date(now - 24 * 60 * 60 * 1000) },
-    error: null,
+    OR: [{ error: null }, { result: { path: ["errorCode"], equals: JOB_TIMED_OUT } }],
   };
 }
 

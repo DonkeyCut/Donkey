@@ -19,6 +19,9 @@ export const MAX_RUNTIME_MS: Record<string, number> = {
 };
 export const DEFAULT_MAX_RUNTIME_MS = 60 * 60_000;
 
+/** The error code a job stopped at its runtime limit settles with. */
+export const JOB_TIMED_OUT = "job_timed_out";
+
 // Cloudflare sends SIGTERM 15 minutes before SIGKILL and rolls replicas one at
 // a time, so a deploy can let a render finish rather than throw it away. Drain
 // inside that window, keeping enough of it back to requeue whatever is still
