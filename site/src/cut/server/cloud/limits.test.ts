@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { SETTINGS } from "@/lib/config/registry";
 
-import { cutLimitsForTier as limitsForTier, FREE_STORAGE_BYTES } from "./limits";
+import { cutLimitsForTier as limitsForTier, dailyRenderWhere, FREE_STORAGE_BYTES } from "./limits";
 
 const cutLimitsForTier = (tier: { superUser: boolean; plan: string | null }) =>
   limitsForTier(tier, SETTINGS.planTerms.default);
@@ -38,5 +38,19 @@ describe("cutLimitsForTier", () => {
 
   test("super users are unlimited", () => {
     expect(cutLimitsForTier({ superUser: true, plan: null }).storageBytes).toBeNull();
+  });
+});
+
+describe("dailyRenderWhere", () => {
+  // ChatGPT's image links failed to import seven times for one free user and
+  // the failures used up the day's exports; a job that failed costs nothing.
+  test("counts the last day's asked-for renders that did not fail", () => {
+    const now = Date.parse("2026-12-01T05:17:27Z");
+    expect(dailyRenderWhere("u1", now)).toEqual({
+      userId: "u1",
+      kind: { in: ["export", "import_url", "convert"] },
+      createdAt: { gte: new Date("2026-11-30T05:17:27Z") },
+      error: null,
+    });
   });
 });

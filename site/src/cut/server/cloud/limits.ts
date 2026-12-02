@@ -126,19 +126,29 @@ export async function liveJobCheck(userId: string): Promise<Response | null> {
   );
 }
 
+/** The rows the daily cap counts: every asked-for render of the last day that
+ * did not fail. A dismissed or canceled job was still a render this account
+ * asked for, so nothing the user does to the dock changes the count; a job
+ * that failed brought back nothing, so it costs the user nothing. The worker
+ * writes `error` only on a failure — a cancel and a dismissal leave it alone,
+ * and a retry clears it — so a null error is a job that hasn't failed. */
+export function dailyRenderWhere(userId: string, now = Date.now()) {
+  return {
+    userId,
+    kind: { in: COUNTED_JOB_KINDS },
+    createdAt: { gte: new Date(now - 24 * 60 * 60 * 1000) },
+    error: null,
+  };
+}
+
 /** 429 when another counted render job would break the daily cap or the live
- * cap, else null. The daily count reads every row of the day whatever its
- * state — a dismissed or canceled job was still a render this account asked
- * for — so nothing the user does to the dock changes the count. */
+ * cap, else null. */
 export async function renderJobCheck(userId: string): Promise<Response | null> {
   const live = await liveJobCheck(userId);
   if (live) return live;
   const limits = await cutLimitsFor(userId);
   if (limits.renderJobsPerDay === null) return null;
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const used = await prisma.cutRenderJob.count({
-    where: { userId, kind: { in: COUNTED_JOB_KINDS }, createdAt: { gte: since } },
-  });
+  const used = await prisma.cutRenderJob.count({ where: dailyRenderWhere(userId) });
   if (used < limits.renderJobsPerDay) return null;
   // `error` is what the client's shared error paths render — keep it human.
   return Response.json(
