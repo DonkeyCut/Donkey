@@ -411,7 +411,9 @@ interface ArticlePayload {
  * image. Read those three out of the payload; a shape change yields nothing
  * and the caller falls back to the syndicated preview. */
 async function readArticlePayload(pageUrl: string): Promise<ArticlePayload> {
-  const { html } = await fetchPage(pageUrl);
+  const page = await fetchPage(pageUrl);
+  if (!("html" in page)) return {};
+  const { html } = page;
   const at = html.search(/"?__typename"?\s*:\s*"ArticleEntity"/);
   if (at < 0) return {};
   const payload = html.slice(at);
@@ -481,13 +483,21 @@ const MAX_PAGE_BYTES = 4_000_000;
 
 /** The page's markup plus the address it settled on after redirects, which is
  * what its relative links and images resolve against. */
-async function fetchPage(url: string): Promise<{ html: string; url: string }> {
+/** A page's markup, or — for a link that turns out to serve a picture — the
+ * picture itself. */
+type FetchedPage = { html: string; url: string } | { image: Buffer; ext: string; url: string };
+
+async function fetchPage(url: string): Promise<FetchedPage> {
   const res = await fetch(url, {
     headers: { "user-agent": PAGE_UA, accept: "text/html,application/xhtml+xml,*/*" },
     redirect: "follow",
   });
   if (!res.ok) throw new UserError("page_read_failed", `That page could not be read (${res.status}).`, { status: res.status });
   const type = res.headers.get("content-type") ?? "";
+  // A signed file link (ChatGPT's attachments end in /raw) names no extension,
+  // so only the server's answer says it is a picture.
+  const ext = IMAGE_TYPES[type.split(";")[0].trim().toLowerCase()];
+  if (ext) return { image: Buffer.from(await res.arrayBuffer()), ext, url: res.url || url };
   if (type && !/text\/|xml|json/i.test(type)) throw new UserError("url_not_readable_page", "That URL is not a readable page.");
   const buf = await res.arrayBuffer();
   const bytes = buf.byteLength > MAX_PAGE_BYTES ? buf.slice(0, MAX_PAGE_BYTES) : buf;
@@ -505,6 +515,12 @@ const MIN_PAGE_TEXT = 40;
  * neither, leaving the earlier failure to surface. */
 async function readPage(url: string, dir: string): Promise<Downloaded | null> {
   const page = await fetchPage(url);
+  if ("image" in page) {
+    const stem = path.parse(new URL(page.url).pathname).name || "image";
+    const file = path.join(dir, `${stem}.${page.ext}`);
+    await writeFile(file, page.image);
+    return { files: [{ file, title: stem.slice(0, 120) }], source: { url } };
+  }
   const { document } = parseHTML(page.html);
   // Defuddle (a Readability successor) picks the article out of the page and
   // hands it back as markdown, so headings, lists and links survive and nav,

@@ -199,6 +199,25 @@ suite("page pictures", () => {
     }
   }, 60_000);
 
+  // ChatGPT hands over a user's picture as a signed link ending in /raw, with
+  // no extension: what the server says it is decides that it is an image.
+  test("an image behind a link with no extension imports as the image", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "cut-image-"));
+    const still = path.join(dir, "still.png");
+    ff(["-f", "lavfi", "-i", "testsrc=size=640x360", "-frames:v", "1", still]);
+    const bytes = await readFile(still);
+    const site = await serve({ "/files/abc/raw": { type: "image/png", body: bytes } });
+    try {
+      const result = await download(`${site.base}/files/abc/raw?se=2026-12-01&sig=x%2By`, dir);
+      expect(result.files).toHaveLength(1);
+      expect(path.extname(result.files[0].file)).toBe(".png");
+      expect(await readFile(result.files[0].file)).toEqual(bytes);
+    } finally {
+      await site.close();
+      await rm(dir, { force: true, recursive: true });
+    }
+  }, 60_000);
+
   // The chat retries a refused image link only when it can see why it failed.
   test("a refused image link says what the server answered", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cut-image-"));
