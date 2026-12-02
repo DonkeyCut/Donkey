@@ -27,6 +27,8 @@ import {
   type LocalRow,
 } from "@/cut/lib/exportStore";
 import { framedHref } from "@/cut/lib/hostBridge";
+import { creditsUrl } from "@/cut/lib/generate";
+import { openUpgrade } from "@/cut/lib/upgrade";
 import { projectHref, useCutBase } from "@/cut/lib/nav";
 import { cn } from "@/lib/utils";
 import { useDescribeError } from "@/i18n/describeError";
@@ -103,6 +105,8 @@ export function ExportsDock({ placement }: { placement: DockPlacement }) {
   const settled = items.filter(
     (i) => i.data.status === "done" || i.data.status === "error"
   ).length;
+  const done = items.filter((i) => i.data.status === "done").length;
+  const failed = items.filter((i) => i.data.status === "error").length;
   const multi = items.length > 1;
 
   return (
@@ -116,9 +120,14 @@ export function ExportsDock({ placement }: { placement: DockPlacement }) {
         <div className="flex items-center gap-2 px-3 py-2">
           <span className="text-xs font-semibold">{t("title")}</span>
           <span className="flex-1 truncate text-[11px] text-muted-foreground tabular-nums">
-            {[running && t("running", { count: running }), waiting && t("queuedCount", { count: waiting })]
+            {[
+              running && t("running", { count: running }),
+              waiting && t("queuedCount", { count: waiting }),
+              !running && !waiting && done && t("doneCount", { count: done }),
+              !running && !waiting && failed && t("failedCount", { count: failed }),
+            ]
               .filter(Boolean)
-              .join(" · ") || t("doneCount", { count: items.length })}
+              .join(" · ")}
           </span>
           {settled > 0 && (
             <Button
@@ -182,6 +191,33 @@ function ProjectName({ projectId, name }: { projectId: string; name?: string }) 
   );
 }
 
+// A failure's words wrap in full: cut to one line, the limit's message never
+// said what stopped the export or what lifts it. The daily limit says it in a
+// line of its own, since See plans beneath it carries the rest.
+function FailureText({ text, code }: { text: string; code?: string }) {
+  const t = useTranslations("editor.exportsDock");
+  return (
+    <div className="text-[11px] leading-snug text-destructive">
+      {code === "daily_render_limit" ? (
+        <p title={text}>{t("dailyLimit")}</p>
+      ) : (
+        <p className="line-clamp-4 break-words" title={text}>{text}</p>
+      )}
+      {code === "daily_render_limit" && (
+        <Button size="xs" className="mt-1.5" onClick={seePlans}>
+          {t("seePlans")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** The day's render limit is a plan's; the wall lays the plans out. A surface
+ * without the dialog (the ChatGPT card) opens the page that sells them. */
+function seePlans() {
+  if (!openUpgrade("plans", "render_limit")) window.open(creditsUrl(), "_blank", "noreferrer");
+}
+
 function ExportRow({ job }: { job: ExportJob }) {
   // The job's own backend, not the globally bound one: the row must keep
   // working after the app rebinds to the other residency.
@@ -202,18 +238,15 @@ function ExportRow({ job }: { job: ExportJob }) {
           : describeError(job, t("exportFailed"));
 
   return (
-    <div className="relative flex items-center gap-2.5 px-3 py-2">
+    <div className={cn("relative flex gap-2.5 px-3 py-2", job.status === "error" ? "items-start" : "items-center")}>
       <StatusIcon status={job.status} />
       <div className="min-w-0 flex-1">
         <ProjectName projectId={job.projectId} name={job.projectName} />
-        <div
-          className={cn(
-            "truncate text-[11px] tabular-nums",
-            job.status === "error" ? "text-destructive" : "text-muted-foreground"
-          )}
-        >
-          {sub}
-        </div>
+        {job.status === "error" ? (
+          <FailureText text={sub} code={job.errorCode} />
+        ) : (
+          <div className="truncate text-[11px] text-muted-foreground tabular-nums">{sub}</div>
+        )}
       </div>
       <div className="flex items-center">
         {(job.status === "running" || job.status === "queued") && (
@@ -304,22 +337,17 @@ function LocalRowView({ row }: { row: LocalRow }) {
   const rendering = row.status === "rendering";
   const pct = Math.round(Math.min(1, Math.max(0, row.progress ?? 0)) * 100);
   return (
-    <div className="relative flex items-center gap-2.5 px-3 py-2">
+    <div className={cn("relative flex gap-2.5 px-3 py-2", row.status === "error" ? "items-start" : "items-center")}>
       <StatusIcon status={row.status} />
       <div className="min-w-0 flex-1">
         <ProjectName projectId={row.projectId} name={row.projectName} />
-        <div
-          className={cn(
-            "truncate text-[11px]",
-            row.status === "error" ? "text-destructive" : "text-muted-foreground"
-          )}
-        >
-          {rendering
-            ? t("rendering", { pct })
-            : row.status === "preparing"
-              ? t("preparing")
-              : describeError(row, t("startFailed"))}
-        </div>
+        {row.status === "error" ? (
+          <FailureText text={describeError(row, t("startFailed"))} code={row.errorCode} />
+        ) : (
+          <div className="truncate text-[11px] text-muted-foreground">
+            {rendering ? t("rendering", { pct }) : t("preparing")}
+          </div>
+        )}
       </div>
       <Button
         variant="ghost"

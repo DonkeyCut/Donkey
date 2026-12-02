@@ -165,6 +165,7 @@
     "running": "{count} running",
     "queuedCount": "{count} queued",
     "doneCount": "{count} done",
+    "failedCount": "{count} failed",
     "clearAll": "Clear all",
     "collapse": "Collapse exports",
     "expand": "Expand exports",
@@ -180,7 +181,9 @@
     "download": "Download",
     "rendering": "Rendering… {pct}%",
     "preparing": "Preparing…",
-    "startFailed": "Couldn't start export"
+    "startFailed": "Couldn't start export",
+    "seePlans": "See plans",
+    "dailyLimit": "You've hit today's limit. It resets within 24 hours."
   },
   "exportDialog": {
     "title": "Export",

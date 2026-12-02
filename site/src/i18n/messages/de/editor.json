@@ -165,6 +165,7 @@
     "running": "{count} aktiv",
     "queuedCount": "{count} in der Warteschlange",
     "doneCount": "{count} fertig",
+    "failedCount": "{count} fehlgeschlagen",
     "clearAll": "Alle löschen",
     "collapse": "Exporte einklappen",
     "expand": "Exporte ausklappen",
@@ -180,7 +181,9 @@
     "download": "Herunterladen",
     "rendering": "Rendern… {pct}%",
     "preparing": "Vorbereiten…",
-    "startFailed": "Export konnte nicht gestartet werden"
+    "startFailed": "Export konnte nicht gestartet werden",
+    "seePlans": "Pläne ansehen",
+    "dailyLimit": "Du hast dein heutiges Limit erreicht. Es wird innerhalb von 24 Stunden zurückgesetzt."
   },
   "exportDialog": {
     "title": "Exportieren",

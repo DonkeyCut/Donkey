@@ -17,6 +17,7 @@ export type UpgradeEntry =
   | "storage_refused"
   | "storage_import"
   | "render_refused"
+  | "render_limit"
   | "onboarding_tour";
 
 export type UpgradeRequest = { reason: UpgradeReason; entry: UpgradeEntry };

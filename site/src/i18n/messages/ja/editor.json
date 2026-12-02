@@ -165,6 +165,7 @@
     "running": "{count}件処理中",
     "queuedCount": "{count}件待機中",
     "doneCount": "{count}件完了",
+    "failedCount": "{count}件失敗",
     "clearAll": "すべてクリア",
     "collapse": "書き出しを折りたたむ",
     "expand": "書き出しを展開",
@@ -180,7 +181,9 @@
     "download": "ダウンロード",
     "rendering": "レンダリング中… {pct}%",
     "preparing": "準備中…",
-    "startFailed": "書き出しを開始できませんでした"
+    "startFailed": "書き出しを開始できませんでした",
+    "seePlans": "プランを見る",
+    "dailyLimit": "本日の上限に達しました。24時間以内にリセットされます。"
   },
   "exportDialog": {
     "title": "書き出し",

@@ -165,6 +165,7 @@
     "running": "{count} 个进行中",
     "queuedCount": "{count} 个排队中",
     "doneCount": "{count} 个已完成",
+    "failedCount": "{count} 项失败",
     "clearAll": "全部清除",
     "collapse": "收起导出",
     "expand": "展开导出",
@@ -180,7 +181,9 @@
     "download": "下载",
     "rendering": "正在渲染… {pct}%",
     "preparing": "正在准备…",
-    "startFailed": "无法开始导出"
+    "startFailed": "无法开始导出",
+    "seePlans": "查看套餐",
+    "dailyLimit": "你已达到今日上限。将在 24 小时内重置。"
   },
   "exportDialog": {
     "title": "导出",

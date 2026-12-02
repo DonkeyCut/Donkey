@@ -165,6 +165,7 @@
     "running": "{count} en cours",
     "queuedCount": "{count} en attente",
     "doneCount": "{count} terminées",
+    "failedCount": "{count} en échec",
     "clearAll": "Tout effacer",
     "collapse": "Réduire les exportations",
     "expand": "Développer les exportations",
@@ -180,7 +181,9 @@
     "download": "Télécharger",
     "rendering": "Rendu en cours… {pct}%",
     "preparing": "Préparation…",
-    "startFailed": "Impossible de lancer l'exportation"
+    "startFailed": "Impossible de lancer l'exportation",
+    "seePlans": "Voir les forfaits",
+    "dailyLimit": "Vous avez atteint la limite du jour. Elle se réinitialise d'ici 24 heures."
   },
   "exportDialog": {
     "title": "Exporter",

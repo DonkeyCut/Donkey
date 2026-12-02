@@ -165,6 +165,7 @@
     "running": "{count} em andamento",
     "queuedCount": "{count} na fila",
     "doneCount": "{count} concluídas",
+    "failedCount": "{count} com falha",
     "clearAll": "Limpar tudo",
     "collapse": "Recolher exportações",
     "expand": "Expandir exportações",
@@ -180,7 +181,9 @@
     "download": "Baixar",
     "rendering": "Renderizando… {pct}%",
     "preparing": "Preparando…",
-    "startFailed": "Não foi possível iniciar a exportação"
+    "startFailed": "Não foi possível iniciar a exportação",
+    "seePlans": "Ver planos",
+    "dailyLimit": "Você atingiu o limite de hoje. Ele é redefinido em até 24 horas."
   },
   "exportDialog": {
     "title": "Exportar",

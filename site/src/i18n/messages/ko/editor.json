@@ -165,6 +165,7 @@
     "running": "{count}개 진행 중",
     "queuedCount": "{count}개 대기 중",
     "doneCount": "{count}개 완료",
+    "failedCount": "{count}개 실패",
     "clearAll": "모두 지우기",
     "collapse": "내보내기 접기",
     "expand": "내보내기 펼치기",
@@ -180,7 +181,9 @@
     "download": "다운로드",
     "rendering": "렌더링 중… {pct}%",
     "preparing": "준비 중…",
-    "startFailed": "내보내기를 시작할 수 없어요"
+    "startFailed": "내보내기를 시작할 수 없어요",
+    "seePlans": "요금제 보기",
+    "dailyLimit": "오늘 한도에 도달했어요. 24시간 이내에 재설정돼요."
   },
   "exportDialog": {
     "title": "내보내기",
