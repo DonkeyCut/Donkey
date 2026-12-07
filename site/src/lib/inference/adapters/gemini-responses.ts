@@ -12,7 +12,7 @@ import type {
   Tool,
 } from "@google/genai";
 
-import { applyContextCacheToRequest } from "./gemini-context-cache";
+import { applyContextCacheToRequest, isLapsedCacheError } from "./gemini-context-cache";
 
 import {
   geminiApiError,
@@ -109,14 +109,22 @@ export function createGeminiResponsesProvider(
     // its ~11K tokens bill at the cached rate instead of full price on every step. Best-effort: a no-op for
     // short instructions, and a clean fallback to the inline instruction on any
     // caching error — so the request is never made invalid by this.
-    await applyContextCacheToRequest(requestParameters, client);
+    const uncache = await applyContextCacheToRequest(requestParameters, client);
 
     let rawResponse: unknown;
     let retriedWithoutSchema = false;
     try {
       rawResponse = await client.models.generateContent(requestParameters);
     } catch (error) {
-      if (shouldRetryWithoutStructuredSchema(error, requestParameters)) {
+      if (uncache && isLapsedCacheError(error)) {
+        // The cache lapsed between lookup and use: send the head inline once.
+        uncache();
+        try {
+          rawResponse = await client.models.generateContent(requestParameters);
+        } catch (retryError) {
+          throw geminiProviderError(retryError);
+        }
+      } else if (shouldRetryWithoutStructuredSchema(error, requestParameters)) {
         retriedWithoutSchema = true;
         try {
           rawResponse = await client.models.generateContent(
@@ -158,13 +166,22 @@ export function createGeminiResponsesProvider(
 
     const { model, requestParameters } = responseRequestSetup(request);
     const client = clientFactory(clientConfig.options);
-    await applyContextCacheToRequest(requestParameters, client);
+    const uncache = await applyContextCacheToRequest(requestParameters, client);
 
     let iterator: AsyncGenerator<GenerateContentResponse>;
     try {
       iterator = await client.models.generateContentStream(requestParameters);
     } catch (error) {
-      throw geminiProviderError(error);
+      if (!(uncache && isLapsedCacheError(error))) {
+        throw geminiProviderError(error);
+      }
+      // The cache lapsed between lookup and use: send the head inline once.
+      uncache();
+      try {
+        iterator = await client.models.generateContentStream(requestParameters);
+      } catch (retryError) {
+        throw geminiProviderError(retryError);
+      }
     }
 
     return {

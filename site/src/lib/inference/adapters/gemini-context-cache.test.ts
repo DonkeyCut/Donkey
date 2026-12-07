@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, test } from "bun:test";
 
 import type { GenerateContentParameters } from "@google/genai";
 
-import { applyContextCacheToRequest } from "./gemini-context-cache";
+import { applyContextCacheToRequest, isLapsedCacheError } from "./gemini-context-cache";
 import type { GeminiClient } from "./gemini-client";
 
 const longInstruction = "doctrine ".repeat(600);
@@ -146,5 +148,59 @@ describe("gemini context cache", () => {
     expect(params.config?.systemInstruction).toBe(longInstruction);
     expect(params.config?.tools).toEqual(toolBlock);
     expect(params.config?.cachedContent).toBeUndefined();
+  });
+
+  test("remembers a listed cache only until it lapses, not for the full memo window", async () => {
+    // A cache another call made, with 3 minutes left: the list carries its expiry.
+    const model = `gemini-test-${Math.random()}`;
+    const hash = createHash("sha256").update(JSON.stringify([model, longInstruction, []])).digest("hex").slice(0, 40);
+    const expireTime = new Date(Date.now() + 3 * 60_000).toISOString();
+    let listed = 0;
+    const client = {
+      models: {} as GeminiClient["models"],
+      caches: {
+        list: async () => ({
+          async *[Symbol.asyncIterator]() {
+            listed++;
+            yield { displayName: `donkey-ctx-${hash}`, name: "caches/someone-elses", expireTime };
+          },
+        }),
+        create: async () => ({ name: "caches/new" }),
+      } as unknown as GeminiClient["caches"],
+    };
+    const params = () => ({ model, contents: [], config: { systemInstruction: longInstruction } }) as GenerateContentParameters;
+
+    const first = params();
+    await applyContextCacheToRequest(first, client);
+    expect(first.config?.cachedContent).toBe("caches/someone-elses");
+
+    // Its memo ends 2 minutes before the cache does, so 90 s later the next call looks it up again.
+    const realNow = Date.now;
+    Date.now = () => realNow() + 90_000;
+    try {
+      await applyContextCacheToRequest(params(), client);
+    } finally {
+      Date.now = realNow;
+    }
+    expect(listed).toBe(2);
+  });
+
+  test("undo puts the head back inline and forgets the cache, for a lapsed-cache retry", async () => {
+    const { client, created } = stubClient();
+    const params = request({ systemInstruction: longInstruction, tools: toolBlock });
+    const undo = await applyContextCacheToRequest(params, client);
+    expect(params.config?.cachedContent).toBe("caches/1");
+    undo?.();
+    expect(params.config?.cachedContent).toBeUndefined();
+    expect(params.config?.systemInstruction).toBe(longInstruction);
+    expect(params.config?.tools).toEqual(toolBlock);
+    expect(created).toHaveLength(1);
+  });
+
+  test("recognizes Gemini's expired-cache error", () => {
+    expect(
+      isLapsedCacheError(new Error('{"error":{"code":400,"message":"Cache content 5124777547640340480 is expired.","status":"INVALID_ARGUMENT"}}')),
+    ).toBe(true);
+    expect(isLapsedCacheError(new Error("Request contains an invalid argument."))).toBe(false);
   });
 });

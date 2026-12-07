@@ -21,7 +21,7 @@ import type { GeminiClient } from "./gemini-client";
 // displayName, so reuse survives across isolated function invocations with no shared store of our own. A
 // best-effort per-process memo skips the lookup on back-to-back calls a warm instance happens to handle.
 // EVERY failure path falls back to the inline head, so caching can only reduce cost — it can never break a
-// call.
+// call: a cache that lapses between lookup and use is retried once inline (isLapsedCacheError).
 
 // Cache lifetime on Gemini's side. Long enough to span a whole run, short enough that stale per-task caches
 // expire on their own rather than piling up.
@@ -69,6 +69,12 @@ function cacheIsLive(expireTime: string | undefined, nowMs: number): boolean {
   return Number.isNaN(expiry) ? true : expiry > nowMs + 30_000;
 }
 
+function memoExpiry(expireTime: string | undefined, nowMs: number): number {
+  const expiry = expireTime ? Date.parse(expireTime) : Number.NaN;
+  const full = nowMs + MEMO_TTL_MS;
+  return Number.isNaN(expiry) ? full : Math.min(full, expiry - 120_000);
+}
+
 async function resolveCachedHead(args: {
   client: GeminiClient;
   model: string;
@@ -93,7 +99,9 @@ async function resolveCachedHead(args: {
         break;
       }
       if (cache.displayName === displayName && cache.name && cacheIsLive(cache.expireTime, nowMs)) {
-        memo.set(memoKey, { name: cache.name, expiresAt: nowMs + MEMO_TTL_MS });
+        // Remember it only until shortly before it lapses: a cache another call made 25 minutes ago has
+        // minutes left, not our full memo window, and a lapsed name fails the request with INVALID_ARGUMENT.
+        memo.set(memoKey, { name: cache.name, expiresAt: memoExpiry(cache.expireTime, nowMs) });
         return cache.name;
       }
     }
@@ -128,10 +136,10 @@ async function resolveCachedHead(args: {
 export async function applyContextCacheToRequest(
   requestParameters: GenerateContentParameters,
   client: GeminiClient,
-): Promise<void> {
+): Promise<(() => void) | undefined> {
   const config = requestParameters.config;
   if (!config) {
-    return;
+    return undefined;
   }
   const head: CacheHead = {
     ...(typeof config.systemInstruction === "string" ? { systemInstruction: config.systemInstruction } : {}),
@@ -139,16 +147,35 @@ export async function applyContextCacheToRequest(
   };
   // A tool config steers declarations the cache would then own; leave those calls inline.
   if (config.toolConfig || headChars(head) < MIN_CACHEABLE_CHARS) {
-    return;
+    return undefined;
   }
 
-  const cacheName = await resolveCachedHead({ client, model: requestParameters.model, head, nowMs: Date.now() });
+  const model = requestParameters.model;
+  const cacheName = await resolveCachedHead({ client, model, head, nowMs: Date.now() });
   if (!cacheName) {
-    return;
+    return undefined;
   }
 
   // A cache holds the head, so the call references it and sends neither part inline.
   config.cachedContent = cacheName;
   delete config.systemInstruction;
   delete config.tools;
+
+  // Undo: put the head back inline and forget the cache, for a retry when the provider says it has lapsed.
+  return () => {
+    memo.delete(`${model}:${displayNameFor(model, head)}`);
+    delete config.cachedContent;
+    if (head.systemInstruction) {
+      config.systemInstruction = head.systemInstruction;
+    }
+    if (head.tools) {
+      config.tools = head.tools;
+    }
+  };
+}
+
+/** Gemini's answer when a request names a cached content that has expired or been deleted. */
+export function isLapsedCacheError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /cache(d)?[ _]?content/i.test(message) && /expired|not found|NOT_FOUND|does not exist/i.test(message);
 }
