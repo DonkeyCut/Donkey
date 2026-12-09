@@ -52,6 +52,15 @@ export interface ReferenceProject {
 const BROWSER_ONLY =
   "A project kept in a browser's own storage is readable only from that browser.";
 
+/** The reference is not one this page can open: deleted, kept in another
+ * browser's storage, or another account's. */
+export class ReferenceGoneError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReferenceGoneError";
+  }
+}
+
 /** One of the user's own projects as the assistant finds it by name: the id
  * every reader takes, the title it carries now, and where it lives. */
 export interface ListedProject {
@@ -106,7 +115,7 @@ export async function openReference(link: ProjectLink): Promise<ReferenceProject
   if (host) {
     const doc = await host.readDoc(id);
     if (!doc)
-      throw new Error(
+      throw new ReferenceGoneError(
         `No project with id ${id} on this Mac. Reading a cloud or shared project needs the editor page's sign-in; open the chat in the editor to read it.`
       );
     return { link, projectId: id, doc, residency: "local", backend: null, partial: [] };
@@ -114,7 +123,7 @@ export async function openReference(link: ProjectLink): Promise<ReferenceProject
   const backend = await projectBackend(id);
   const res = await backend.fetch(`/api/cut/projects/${encodeURIComponent(id)}`);
   if (res.status === 404)
-    throw new Error(`No project with id ${id} that this account can open. ${BROWSER_ONLY}`);
+    throw new ReferenceGoneError(`No project with id ${id} that this account can open. ${BROWSER_ONLY}`);
   if (!res.ok) throw new Error(`Could not read project ${id} (${res.status}).`);
   const doc = (await res.json()) as ProjectDoc;
   const residency: ReferenceResidency =

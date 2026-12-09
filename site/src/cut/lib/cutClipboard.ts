@@ -17,7 +17,7 @@ import { refFromAsset, selectionRefTokens, type AssetRef } from "./assetRef";
 import { trackEditorTool } from "./editorWork";
 import { clipboardItemAcross, clipboardItemAssetIds, type TimelineClipboardItem } from "./itemKinds";
 import type { LibraryData } from "./library";
-import { landReferenceAssets, openReference } from "./projectReference";
+import { landReferenceAssets, openReference, ReferenceGoneError } from "./projectReference";
 import { placeRefAtPlayhead } from "./refPlace";
 import { storedAssets, useEditor } from "./store";
 import type { MediaAsset, StoredAsset } from "./types";
@@ -137,7 +137,8 @@ const remapItems = (items: TimelineClipboardItem[], idMap: Map<string, string>):
   items.map((cb) => clipboardItemAcross(cb, (id) => idMap.get(id) ?? id));
 
 /** Bring a payload's assets into the open project from the project they were
- * copied in. A copy already here is found by where it came from. */
+ * copied in. A copy already here is found by where it came from. Empty when
+ * the source is not one this page can open, so nothing lands. */
 export async function landPayloadAssets(payload: CutClipboardPayload, projectId: string) {
   if (payload.assets.length === 0) {
     return [];
@@ -146,7 +147,18 @@ export async function landPayloadAssets(payload: CutClipboardPayload, projectId:
   // it waits for a chat tool; a switch that beats the hold leaves the
   // landing refused with the project it was for.
   return trackEditorTool(async () => {
-    const ref = await openReference({ kind: "project", id: payload.projectId });
+    const ref = await openReference({ kind: "project", id: payload.projectId }).catch((err) => {
+      // A copy made in a project deleted since, or kept in another browser
+      // or account, has no media this page can bring across.
+      if (err instanceof ReferenceGoneError) {
+        console.warn("[cut] paste source project unavailable", err);
+        return null;
+      }
+      throw err;
+    });
+    if (!ref) {
+      return [];
+    }
     return landReferenceAssets(ref, payload.assets, projectId);
   });
 }
@@ -197,6 +209,11 @@ export async function pasteCutPayload(
   }
   const landed = await landPayloadAssets(payload, projectId);
   if (useEditor.getState().projectId !== projectId) return false;
+
+  // Items on media that never came across would play nothing.
+  if (landed.length < payload.assets.length) {
+    return false;
+  }
   if (payload.items.length === 0) {
     let placed = false;
     for (const l of landed) {

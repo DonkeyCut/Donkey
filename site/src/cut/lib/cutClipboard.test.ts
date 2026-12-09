@@ -143,6 +143,25 @@ describe("pasting into another project", () => {
     expect(await payloadRefsIn(payload, "rich")).toEqual(payload.refs!);
   });
 
+  test("a copy from a project this page cannot open pastes what it can and throws nothing", async () => {
+    const footage = richAssets.find((a) => a.id === "v0")!;
+    const shelf: AssetRef = { scope: "library", id: "L1", name: "shelf", kind: "video", url: "" };
+    const cards: CutClipboardPayload = {
+      v: 1,
+      projectId: "gone",
+      items: [],
+      assets: [footage],
+      refs: [refFromAsset(footage), shelf],
+    };
+    expect(await payloadRefsIn(cards, "p2")).toEqual([shelf]);
+
+    const items = payloadOf(["c0"], "gone");
+    expect(await pasteCutPayload(items, { projectId: "p2", at: 2, library: EMPTY_LIBRARY })).toBe(false);
+    expect(copies).toEqual([]);
+    expect(useEditor.getState().assets).toEqual([]);
+    expect(useEditor.getState().clips).toEqual([]);
+  });
+
   test("a read-only destination rejects paste before transferring media", async () => {
     useEditor.setState({ readOnly: true });
     expect(await pasteCutPayload(payloadOf(["c0"]), { projectId: "p2", at: 2, library: EMPTY_LIBRARY })).toBe(false);
@@ -266,11 +285,5 @@ describe("pasting into another project", () => {
   test("a paste aimed at a project no longer open lands nothing", async () => {
     expect(await pasteCutPayload(payloadOf(["c0"]), { projectId: "p9", at: 2, library: EMPTY_LIBRARY })).toBe(false);
     expect(useEditor.getState().clips).toHaveLength(0);
-  });
-
-  test("a source project nothing can open is a plain error", async () => {
-    await expect(pasteCutPayload(payloadOf(["c0"], "gone"), { projectId: "p2", at: 2, library: EMPTY_LIBRARY })).rejects.toThrow(
-      "No project with id gone"
-    );
   });
 });
