@@ -2526,6 +2526,14 @@ export async function enrichAsset(asset: MediaAsset, src = asset.url) {
       if (live && stripComplete(live) && live.sceneCuts === undefined) {
         void refineSceneCuts(asset.id, src, asset.duration).catch((err) => {
           // Scene cuts only sharpen the strip; the tiles already painted.
+          // A decoder that gives up partway through the probe's many reads —
+          // "Decoding task did not complete" — leaves the midpoint strip for
+          // the session, and the probe is not asked of it again.
+          if (decodeRefused(err)) {
+            sceneProbeRefused.add(asset.id);
+            console.warn(`[cut] scene probe refused for ${asset.fileName}`, err);
+            return;
+          }
           readFailed(asset, "[cut] scene probe failed", err);
         });
       }
@@ -2977,13 +2985,20 @@ const THUMB_REGRAB_SHARE = 0.1;
  * complete strip with no cuts yet and start the same sweep over again. */
 const sceneProbeInFlight = new Set<string>();
 
+/** Assets whose scene probe this page's decoders refused: probed once a
+ * session, so every later open keeps the midpoint strip without decoding the
+ * whole clip again to fail the same way. */
+const sceneProbeRefused = new Set<string>();
+
 /**
  * Scene-aware refinement, once the strip is already on screen: probe the clip
  * for its cuts, store them, and re-read only the tiles whose grab point moved
  * far enough that the midpoint was showing a neighbouring scene.
  */
 async function refineSceneCuts(assetId: string, url: string, duration: number) {
-  if (sceneProbeInFlight.has(assetId)) return;
+  if (sceneProbeInFlight.has(assetId) || sceneProbeRefused.has(assetId)) {
+    return;
+  }
   sceneProbeInFlight.add(assetId);
   try {
     const live = () => liveAsset(assetId);
