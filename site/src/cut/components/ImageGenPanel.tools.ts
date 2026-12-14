@@ -14,7 +14,7 @@ export const IMAGE_GEN_TOOLS = [
     inputSchema: obj({
       prompt: str("What to depict — be specific about subject, style, and lighting"),
       aspect: { type: "string", enum: ["16:9", "9:16", "1:1"], description: "Image shape (default: the supported shape closest to the project aspect)" },
-      resolution: { type: "string", enum: ["1K", "2K", "4K"], description: "Output detail (default 1K)" },
+      resolution: { type: "string", enum: ["1K", "2K", "4K"], description: "Output detail (default: the Image tab's setting, 2K until changed)" },
       reference_asset_ids: {
         type: "array",
         items: { type: "string" },

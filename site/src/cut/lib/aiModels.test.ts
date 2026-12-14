@@ -138,6 +138,8 @@ describe("models the signed-in account runs", () => {
   test("an engine that names no account models leaves every model runnable", () => {
     const unlisted: ChatProviders = { ...providers, codex: { available: true, note: "", installed: true } };
     expect(runnableChatModel("gpt-6.2-sol", unlisted)).toBe("gpt-6.2-sol");
+    expect(runnableChatModel("gpt-6.1-sol", unlisted)).toBe("gpt-6.1-sol");
+    expect(runnableChatModel("gpt-6-astra", unlisted)).toBe("gpt-6-astra");
   });
 
   test("a pick whose provider is not installed moves to the first installed one", () => {

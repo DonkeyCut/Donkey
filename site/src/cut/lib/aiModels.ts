@@ -86,11 +86,16 @@ export function accountRuns(id: string, providers: ChatProviders): boolean {
   return models.includes(id);
 }
 
-/** Whether the picker lists the model: the account runs it and does not run
- * the successor that takes its place. */
+/** Whether the picker lists the model: the account runs it and its catalog
+ * does not list the successor that takes its place. */
 export function pickerOffers(model: AiModel, providers: ChatProviders): boolean {
   if (!accountRuns(model.id, providers)) return false;
-  return !model.supersededBy || !accountRuns(model.supersededBy, providers);
+  if (!model.supersededBy) return true;
+
+  // An engine that names no account list keeps the older model listed, so a
+  // saved pick holds until the catalog says the account runs the successor.
+  const models = providers[aiModelProvider(model.id)]?.models;
+  return !models?.includes(model.supersededBy);
 }
 
 /** The model a pick runs as: itself when its provider is installed and the

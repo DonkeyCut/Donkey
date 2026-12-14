@@ -2359,7 +2359,7 @@
     {
       "name": "credit_prices",
       "title": "Credit prices",
-      "description": "What each hosted generation costs right now, in credits (1,000 credits = $1): a video by resolution and length in seconds (\"auto\" is the model's own length), one image, a music track by length, and a minute of voiceover; plus the account's credit balance. Call it before quoting a price or when the user asks what something costs or how much they have left. Chat and edits bill by use and have no set price. Needs the user signed in to Donkey. Read-only: it changes nothing in the project or the account.",
+      "description": "What each hosted generation costs right now, in credits (1,000 credits = $1): a video by resolution and length in seconds (\"auto\" is the model's own length), an image by size (imageBySize), a music track by length, and a minute of voiceover; plus the account's credit balance. Call it before quoting a price or when the user asks what something costs or how much they have left. Chat and edits bill by use and have no set price. Needs the user signed in to Donkey. Read-only: it changes nothing in the project or the account.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3438,7 +3438,7 @@
               "2K",
               "4K"
             ],
-            "description": "Output detail (default 1K)"
+            "description": "Output detail (default: the Image tab's setting, 2K until changed)"
           },
           "reference_asset_ids": {
             "type": "array",
