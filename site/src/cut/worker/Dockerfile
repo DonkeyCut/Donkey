@@ -91,8 +91,9 @@ RUN node -e "Promise.all([import('@mediabunny/server'), import('skia-canvas'), i
 COPY dist/cut-worker/main.js ./main.js
 # The faces the editor shows, staged as files the canvas loads at startup so a
 # title renders in its own font. npm install stages them from the @fontsource
-# packages (scripts/stage-cut-fonts.mjs).
+# packages (scripts/stage-cut-fonts.mjs), with the whole CJK faces skia draws.
 COPY public/cut-fonts ./public/cut-fonts
+COPY cut-fonts-headless ./cut-fonts-headless
 
 ENV NODE_ENV=production
 ENTRYPOINT ["node", "main.js"]

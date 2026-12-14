@@ -385,7 +385,7 @@ export function wrapCaptionForSize(
 ): string {
   const flat = text.trim().replace(/\s+/g, " ");
   if (!flat) return "";
-  const css = textFontOf({ font, weight, italic: undefined }, size);
+  const css = textFontOf({ font, weight, italic: undefined, text: flat }, size);
   return balanceCaption(flat, textRoom(x, frameW), (line) => measureLine(line, css, size));
 }
 

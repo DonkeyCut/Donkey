@@ -239,7 +239,7 @@ export function fitLineToFrame(
   const maxLines = opts.maxLines ?? 3;
   const lineH = opts.lineHeight ?? 1.25;
   const widthAt = (line: string, px: number) =>
-    measureLine(line, textFontOf({ font: opts.font, weight: opts.weight, italic: opts.italic }, px), px);
+    measureLine(line, textFontOf({ font: opts.font, weight: opts.weight, italic: opts.italic, text }, px), px);
 
   const layout = (px: number) => wrapTextToRoom(text, room, (line) => widthAt(line, px)).split("\n");
   let lines = layout(size);

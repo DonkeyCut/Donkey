@@ -40,9 +40,10 @@ export {
  * around it, which is what the burn-in lays out too; the word keeps the
  * line's own leading, so a bigger word never opens the line box up. A box is
  * box-shadow spread, which stays clear of the layout. */
-export function wordDrawCss(d: WordDraw, lineHeight = LINE_HEIGHT): CSSProperties {
+export function wordDrawCss(d: WordDraw, lineHeight = LINE_HEIGHT, text?: string): CSSProperties {
   const css: CSSProperties = { color: d.color };
-  if (d.font !== undefined) css.fontFamily = fontStack(d.font);
+  // The element's whole text picks the script fallback, as the painter's does.
+  if (d.font !== undefined) css.fontFamily = fontStack(d.font, text);
   if (d.italic !== undefined) css.fontStyle = d.italic ? "italic" : "normal";
   if (d.weight !== undefined) css.fontWeight = d.weight;
   if (d.opacity < 0.999) css.opacity = d.opacity;

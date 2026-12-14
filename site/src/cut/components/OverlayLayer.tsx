@@ -532,9 +532,9 @@ function WordText({
                   <span
                     style={
                       texture
-                        ? { ...(d ? wordDrawCss(d, lineHeight) : {}), display: "inline-block", ...textureMask(texture) }
+                        ? { ...(d ? wordDrawCss(d, lineHeight, text) : {}), display: "inline-block", ...textureMask(texture) }
                         : d
-                          ? wordDrawCss(d, lineHeight)
+                          ? wordDrawCss(d, lineHeight, text)
                           : undefined
                     }
                   >
@@ -689,7 +689,7 @@ function SubtitleCaption({
         // re-breaks lines the rendered file keeps whole.
         width: "max-content",
         fontSize: ov.size * scale,
-        fontFamily: fontStack(ov.font),
+        fontFamily: fontStack(ov.font, ov.text),
         fontWeight: ov.weight,
         lineHeight: LINE_HEIGHT,
         color: ov.color,
@@ -971,7 +971,7 @@ const OverlayItem = memo(function OverlayItem({
           return {
             width: o.wrapWidth ? o.wrapWidth * stageWidth + (o.plate ? 2 * PLATE_PAD_X * o.size * scale : 0) : undefined,
             fontSize: o.size * scale,
-            fontFamily: fontStack(o.font),
+            fontFamily: fontStack(o.font, o.text),
             fontWeight: o.weight,
             fontStyle: o.italic ? "italic" : undefined,
             lineHeight: o.lineHeight ?? LINE_HEIGHT,

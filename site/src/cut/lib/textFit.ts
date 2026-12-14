@@ -3,6 +3,7 @@
 import { baselineDrop, cycleFaceAt as faceShowingAt, forgetSettledFaces, overlayFontCycle, settleCycleFace, textWrapRoom, withFontCycle, wrapTextToRoom, LINE_HEIGHT, PLATE_PAD_X, PLATE_PAD_Y, type CycleFace } from "@donkeycut/effects-kit";
 import { faceEmAscent } from "./fontEm";
 import { createRasterCanvas } from "./raster";
+import { onScriptFacesDeclared, scriptFacesPending } from "./scriptFaces";
 import { fontStack, type Overlay, type TextOverlay } from "./types";
 
 /**
@@ -46,14 +47,25 @@ function facesReady(cssFont?: string, text?: string): boolean {
   const fonts = typeof document === "undefined" ? undefined : document.fonts;
   if (!fonts) return true;
   if (fonts.status !== "loaded") return false;
+  // A script family still being declared would read as present and fall back.
+  if (scriptFacesPending()) {
+    return false;
+  }
   if (!cssFont || !fonts.check) return true;
   try {
     if (fonts.check(cssFont, text)) return true;
   } catch {
     return true;
   }
-  if (!asked.has(cssFont)) {
-    asked.add(cssFont);
+  // Keyed by the text too: a CJK family loads one subset per run of
+  // characters, so new characters in the same font need their own fetch.
+  const ask = `${cssFont}|${text ?? ""}`;
+  if (!asked.has(ask)) {
+    // Bounded: a long lyric video asks for a lot of one-off lines.
+    if (asked.size > 4000) {
+      asked.clear();
+    }
+    asked.add(ask);
     void fonts.load(cssFont, text).catch(() => {});
   }
   return false;
@@ -68,13 +80,17 @@ const lifts = new Map<string, number>();
  * against a fallback re-renders and is measured again (`subscribeFaceLoads`). */
 let faceLoads = 0;
 const faceListeners = new Set<() => void>();
+/** Faces arrived or were declared: lay every title out again. */
+function facesArrived(): void {
+  lifts.clear();
+  settled = new WeakMap();
+  faceLoads += 1;
+  for (const changed of faceListeners) changed();
+}
 if (typeof document !== "undefined") {
-  document.fonts?.addEventListener?.("loadingdone", () => {
-    lifts.clear();
-    settled = new WeakMap();
-    faceLoads += 1;
-    for (const changed of faceListeners) changed();
-  });
+  document.fonts?.addEventListener?.("loadingdone", facesArrived);
+  // A script family just declared has faces to fetch for the titles that need it.
+  onScriptFacesDeclared(facesArrived);
 }
 
 /** For `useSyncExternalStore`: a count that moves whenever faces finish
@@ -168,10 +184,10 @@ export function textLineLift(cssFont: string): number {
 /** The css font a text element draws in, at a given pixel size. Mirrors the
  * kit painter's own `textCssFont`, so what is measured is what is drawn. */
 export function textFontOf(
-  o: Pick<TextOverlay, "italic" | "weight" | "font">,
+  o: Pick<TextOverlay, "italic" | "weight" | "font"> & { text?: string },
   sizePx: number
 ): string {
-  return `${o.italic ? "italic " : ""}${o.weight} ${sizePx}px ${fontStack(o.font)}`;
+  return `${o.italic ? "italic " : ""}${o.weight} ${sizePx}px ${fontStack(o.font, o.text)}`;
 }
 
 /** The element's text with every over-long line broken to fit the room its
@@ -211,7 +227,7 @@ export function cycleFaceAt<T extends Overlay>(o: T, tLocal: number, frameW: num
 
   const el = withFontCycle(o, tLocal);
   const out = settleCycleFace(el, textWrapRoom(el as TextOverlay, frameW, frameH), (type, line) =>
-    measureLine(line, textFontOf(type, type.size), type.size, type.letterSpacing ?? 0)
+    measureLine(line, textFontOf({ ...type, text: (el as TextOverlay).text }, type.size), type.size, type.letterSpacing ?? 0)
   );
   if (known.length >= SETTLED_PER_ELEMENT) known.shift();
   known.push({ face, frameW, frameH, ready, out });

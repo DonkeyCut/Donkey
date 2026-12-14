@@ -11,6 +11,13 @@
 // draw tofu for the default font; the aliases register a close stand-in under
 // each name the CSS stacks ask for.
 //
+// A family with a `script` (Korean, Japanese, Chinese) comes as ~120 subset
+// files a weight. Their ranges go in a file of their own (<slug>.json), which
+// the page fetches the first time a title needs the family, so the editor's
+// bundle stays small. Skia draws one file per face, so a render takes each
+// weight whole from its @expo-google-fonts package, staged outside public/
+// since only a render reads it.
+//
 // Runs from postinstall and reads only node_modules, so it needs no network.
 // A missing face fails the install: the package versions pin the files.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,6 +28,7 @@ import { brotliDecompressSync } from "node:zlib";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const dest = path.join(root, "public", "cut-fonts");
+const headless = path.join(root, "cut-fonts-headless");
 const require = createRequire(import.meta.url);
 const FAMILIES = JSON.parse(readFileSync(path.join(root, "src", "cut", "lib", "fonts.json"), "utf8"));
 
@@ -28,6 +36,18 @@ const FAMILIES = JSON.parse(readFileSync(path.join(root, "src", "cut", "lib", "f
 const SKIA_SUBSET = "latin";
 
 const slug = (family) => family.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+/** The weight names @expo-google-fonts files its faces under. */
+const WEIGHT_NAMES = { 100: "Thin", 200: "ExtraLight", 300: "Light", 400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold", 900: "Black" };
+
+/** A script family's whole face at one weight, staged for skia; its path from
+ * the site root. Example: Noto Sans KR 700 → cut-fonts-headless/NotoSansKR_700Bold.ttf. */
+function stageWhole(family, weight) {
+  const pkgDir = path.dirname(require.resolve(`@expo-google-fonts/${slug(family)}/package.json`));
+  const name = `${family.replace(/\s+/g, "")}_${weight}${WEIGHT_NAMES[weight]}.ttf`;
+  copyFileSync(path.join(pkgDir, `${weight}${WEIGHT_NAMES[weight]}`, name), path.join(headless, name));
+  return path.join(path.basename(headless), name);
+}
 
 /** The faces one @fontsource stylesheet declares, one per subset:
  * "inter-cyrillic-400-normal" → { file, subset: "cyrillic", range }. A
@@ -113,6 +133,8 @@ function emAscent(file) {
 
 rmSync(dest, { recursive: true, force: true });
 mkdirSync(dest, { recursive: true });
+rmSync(headless, { recursive: true, force: true });
+mkdirSync(headless, { recursive: true });
 const manifest = [];
 for (const entry of FAMILIES) {
   const pkg = slug(entry.family);
@@ -136,14 +158,23 @@ for (const entry of FAMILIES) {
     }
   }
 
+  // A script family's subsets wait in their own file; the manifest keeps one
+  // face a weight, for its em box.
+  if (entry.script) {
+    writeFileSync(path.join(dest, `${pkg}.json`), `${JSON.stringify({ family: entry.family, faces: faces.map(({ file, weight, style, subset }) => ({ file, weight, style, subset })), ranges })}\n`);
+  }
+
   manifest.push({
     ...(entry.id ? { id: entry.id } : {}),
     family: entry.family,
     ...(entry.aliases ? { aliases: entry.aliases } : {}),
-    // Skia reads weight and slant off each file.
-    files: faces.filter((f) => f.subset === SKIA_SUBSET).map((f) => f.file),
-    faces,
-    ranges,
+    ...(entry.script ? { script: entry.script } : {}),
+    // Skia reads weight and slant off each file; paths are from the site root.
+    files: entry.script
+      ? entry.weights.map((weight) => stageWhole(entry.family, weight))
+      : faces.filter((f) => f.subset === SKIA_SUBSET).map((f) => path.join("public", "cut-fonts", f.file)),
+    faces: entry.script ? faces.filter((f) => f.subset === SKIA_SUBSET) : faces,
+    ranges: entry.script ? {} : ranges,
   });
 }
 writeFileSync(path.join(dest, "manifest.json"), `${JSON.stringify(manifest)}\n`);

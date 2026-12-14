@@ -60,6 +60,7 @@ next-env.d.ts
 /public/mediapipe/wasm/
 /public/mediapipe/*.task
 /public/cut-fonts/
+/cut-fonts-headless/
 /public/models/rife_v4.25.onnx
 /public/ort/
 

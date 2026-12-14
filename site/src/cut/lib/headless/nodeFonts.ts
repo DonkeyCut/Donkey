@@ -7,7 +7,8 @@ import { registerFonts } from "../types";
  * Fonts for a headless render.
  *
  * scripts/stage-cut-fonts.mjs stages the faces the page declares as files, and
- * their latin subset loads into skia here,
+ * their latin subset loads into skia here (a CJK family's whole faces, which
+ * every title in its script falls back to),
  * under both their own names and the names the base system stacks ask for
  * ("SF Pro Display", "Impact", "New York"). After this
  * runs, `fontStack` resolves every Cut font id to a family skia can draw, and
@@ -24,7 +25,7 @@ interface FontManifestEntry {
   id?: string;
   family: string;
   aliases?: string[];
-  /** The latin face of each weight and slant. */
+  /** The face of each weight and slant skia loads, from the site root. */
   files: string[];
 }
 
@@ -49,14 +50,14 @@ export async function installHeadlessFonts(): Promise<number> {
       skia.FontLibrary.use(family, [file]);
     });
 
-    const dir = path.join(process.cwd(), "public", "cut-fonts");
+    const root = process.cwd();
     const manifest = JSON.parse(
-      await fs.readFile(path.join(dir, "manifest.json"), "utf8")
+      await fs.readFile(path.join(root, "public", "cut-fonts", "manifest.json"), "utf8")
     ) as FontManifestEntry[];
 
     let loaded = 0;
     for (const entry of manifest) {
-      const files = entry.files.map((f) => path.join(dir, f));
+      const files = entry.files.map((f) => path.join(root, f));
       try {
         skia.FontLibrary.use(entry.family, files);
         for (const alias of entry.aliases ?? []) {

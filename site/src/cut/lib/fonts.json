@@ -85,6 +85,30 @@
     "italics": [400, 700]
   },
   {
+    "id": "noto-sans-kr",
+    "kind": "sans",
+    "look": "Korean gothic: Hangul, with Latin",
+    "family": "Noto Sans KR",
+    "weights": [400, 700],
+    "script": "ko"
+  },
+  {
+    "id": "noto-sans-jp",
+    "kind": "sans",
+    "look": "Japanese gothic: kana and kanji, with Latin",
+    "family": "Noto Sans JP",
+    "weights": [400, 700],
+    "script": "ja"
+  },
+  {
+    "id": "noto-sans-sc",
+    "kind": "sans",
+    "look": "Simplified Chinese hei: hanzi, with Latin",
+    "family": "Noto Sans SC",
+    "weights": [400, 700],
+    "script": "zh"
+  },
+  {
     "family": "Roboto",
     "weights": [400, 500, 600, 700],
     "aliases": [

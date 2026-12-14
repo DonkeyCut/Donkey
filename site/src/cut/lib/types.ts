@@ -32,6 +32,8 @@ import {
 import type { ClipEffect, CodeFormat, SourceProfile, TextWeight } from "@donkeycut/effects-kit";
 import type { CameraCard } from "./cameraCard";
 import { getBackend, type CutBackend } from "./backend";
+import { scriptFamily, scriptFamilyOf } from "./fontCatalog";
+import { needScriptFamily } from "./scriptFaces";
 import type { VideoProject } from "./genvideo/types";
 import type { UserErrorParams } from "./userError";
 
@@ -1442,11 +1444,28 @@ export const hasFont = (id: string) =>
   FONTS.some((f) => f.id === id) || registeredFonts.some((f) => f.id === id);
 
 /** CSS stack for a font id, tolerant of unknown ids (falls back to the first
- * font) so kit-typed elements and older docs always resolve to something. */
-export const fontStack = (id: string) =>
-  FONTS.find((f) => f.id === id)?.stack ??
-  registeredFonts.find((f) => f.id === id)?.stack ??
-  FONTS[0].stack;
+ * font) so kit-typed elements and older docs always resolve to something.
+ * Given the element's `text`, a title in Korean, Japanese or Chinese gets its
+ * script's bundled family behind the font, so every surface draws those
+ * characters in the same face. Example: ("inter", "안녕") → '"Inter", "Noto Sans KR"'. */
+export const fontStack = (id: string, text?: string): string => {
+  const stack =
+    FONTS.find((f) => f.id === id)?.stack ??
+    registeredFonts.find((f) => f.id === id)?.stack ??
+    FONTS[0].stack;
+  const own = scriptFamilyOf(id);
+  if (own) {
+    needScriptFamily(own);
+  }
+
+  // The script family the text needs, unless the font is that family.
+  const fallback = text ? scriptFamily(text) : undefined;
+  if (!fallback || fallback === own) {
+    return stack;
+  }
+  needScriptFamily(fallback);
+  return `${stack}, "${fallback}"`;
+};
 
 /** Cut's text element: the kit's, with the font narrowed to the app's ids.
  * `kind` may be absent (docs written before shapes/stickers existed store

@@ -13,6 +13,7 @@
 
 import manifest from "../../../public/cut-fonts/manifest.json";
 import { GOOGLE_FONTS } from "./fontCatalog";
+import { setScriptFaceLoader } from "./scriptFaces";
 import { registerFonts } from "./types";
 
 /** One staged family as the manifest lists it. */
@@ -22,6 +23,15 @@ interface StagedFamily {
   family: string;
   faces: { file: string; weight: number; style: string; subset: string }[];
   /** Each subset's unicode-range; a single-subset family has none. */
+  ranges: Partial<Record<string, string>>;
+  /** Set on a CJK family, whose subsets wait in their own file. */
+  script?: string;
+}
+
+/** A CJK family's subsets, as the stager writes them to <slug>.json. */
+interface ScriptFaces {
+  family: string;
+  faces: { file: string; weight: number; style: string; subset: string }[];
   ranges: Partial<Record<string, string>>;
 }
 
@@ -39,22 +49,41 @@ function declareFaces(): void {
   }
 
   for (const entry of manifest as StagedFamily[]) {
-    if (!entry.id) {
+    // A script family declares on first use (declareScript).
+    if (!entry.id || entry.script) {
       continue;
     }
-
-    for (const face of entry.faces) {
-      const range = entry.ranges[face.subset];
-      const font = new FontFace(entry.family, `url(${FONT_DIR}${face.file}) format("woff2")`, {
-        weight: String(face.weight),
-        style: face.style,
-        display: "swap",
-        ...(range ? { unicodeRange: range } : {}),
-      });
-      document.fonts.add(font);
-    }
+    addFaces(entry);
   }
 }
 
+/** Add one FontFace per face of `entry`, each over its subset's range. */
+function addFaces(entry: Pick<StagedFamily, "family" | "faces" | "ranges">): void {
+  for (const face of entry.faces) {
+    const range = entry.ranges[face.subset];
+    const font = new FontFace(entry.family, `url(${FONT_DIR}${face.file}) format("woff2")`, {
+      weight: String(face.weight),
+      style: face.style,
+      display: "swap",
+      ...(range ? { unicodeRange: range } : {}),
+    });
+    document.fonts.add(font);
+  }
+}
+
+/** Declare a CJK family's subsets the first time a title needs it. Example:
+ * "Noto Sans KR" fetches /cut-fonts/noto-sans-kr.json. */
+async function declareScript(family: string): Promise<void> {
+  const slug = family.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const res = await fetch(`${FONT_DIR}${slug}.json`);
+  if (!res.ok) {
+    return;
+  }
+  addFaces((await res.json()) as ScriptFaces);
+}
+
 declareFaces();
+if (typeof document !== "undefined") {
+  setScriptFaceLoader(declareScript);
+}
 registerFonts(GOOGLE_FONTS.map((f) => ({ id: f.id, label: f.label, stack: `"${f.label}"` })));

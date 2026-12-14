@@ -104,10 +104,21 @@ export function resolveShadow(
   };
 }
 
+/** Declarations a host is still making: a family whose faces it declares on
+ * first use (a script's subsets) holds font loads until they exist. */
+const fontHolds = new Set<Promise<unknown>>();
+
+/** Hold every font load until `p` settles. */
+export function holdFontLoads(p: Promise<unknown>): void {
+  fontHolds.add(p);
+  void p.finally(() => fontHolds.delete(p));
+}
+
 /** Await the faces a text element needs before measuring or painting, so a
  * rasterize never silently measures a fallback font. No-op outside the DOM. */
 export async function ensureFontLoaded(cssFont: string, text?: string): Promise<void> {
   if (typeof document === "undefined" || !document.fonts?.load) return;
+  if (fontHolds.size) await Promise.allSettled([...fontHolds]);
   try {
     await document.fonts.load(cssFont, text);
   } catch {
@@ -124,8 +135,9 @@ export interface StickerImage {
 
 /** What the host supplies so painters can resolve host-owned resources. */
 export interface RenderEnv {
-  /** CSS font-family stack for a host font id. */
-  fontStack(font: string): string;
+  /** CSS font-family stack for a host font id, with the fallback the
+   * element's text needs (a CJK title's script family). */
+  fontStack(font: string, text?: string): string;
   /** Canvas surface for rasterization. The host injects a server canvas here
    * to render headless; unset, the DOM canvas is used. */
   createCanvas?(w: number, h: number): HTMLCanvasElement;
@@ -400,7 +412,7 @@ function stickerHeight(o: StickerOverlay, frame: PaintFrame, w: number, aspect: 
 
 /** The CSS font shorthand a text element paints (and loads faces) with. */
 export function textCssFont(overlay: TextOverlay, fpx: number, env: RenderEnv): string {
-  return `${overlay.italic ? "italic " : ""}${overlay.weight} ${fpx}px ${env.fontStack(overlay.font)}`;
+  return `${overlay.italic ? "italic " : ""}${overlay.weight} ${fpx}px ${env.fontStack(overlay.font, overlay.text)}`;
 }
 
 /** Share of the frame width a line of type may take. The rest is the margin
