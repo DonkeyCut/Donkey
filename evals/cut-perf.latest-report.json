@@ -45,16 +45,16 @@
       "late": {
         "p50": 0,
         "p95": 1,
-        "mean": 0.22,
+        "mean": 0.2,
         "max": 2,
         "n": 41
       },
       "frameMs": 16.7,
       "scrub": {
-        "p50": 12.5,
-        "p95": 29.7,
-        "mean": 14.46,
-        "max": 50,
+        "p50": 15.3,
+        "p95": 32.2,
+        "mean": 18.32,
+        "max": 48.1,
         "n": 41
       },
       "longTasks": {
@@ -64,7 +64,7 @@
         "max": 0,
         "n": 0
       },
-      "liveSamples": 67,
+      "liveSamples": 57,
       "machine": "desktop"
     },
     {
@@ -81,10 +81,10 @@
       },
       "frameMs": 16.7,
       "scrub": {
-        "p50": 12.9,
-        "p95": 14.8,
-        "mean": 12.4,
-        "max": 14.9,
+        "p50": 15,
+        "p95": 15.9,
+        "mean": 14.78,
+        "max": 16.2,
         "n": 41
       },
       "longTasks": {
@@ -94,7 +94,7 @@
         "max": 0,
         "n": 0
       },
-      "liveSamples": 67,
+      "liveSamples": 74,
       "machine": "desktop"
     },
     {
@@ -111,10 +111,10 @@
       },
       "frameMs": 16.7,
       "scrub": {
-        "p50": 14.2,
-        "p95": 15.3,
-        "mean": 13.22,
-        "max": 31.1,
+        "p50": 14.5,
+        "p95": 15.4,
+        "mean": 13.58,
+        "max": 32.8,
         "n": 41
       },
       "longTasks": {
@@ -141,10 +141,10 @@
       },
       "frameMs": 16.7,
       "scrub": {
-        "p50": 14.9,
-        "p95": 16.3,
-        "mean": 14.79,
-        "max": 31.6,
+        "p50": 15.3,
+        "p95": 16.7,
+        "mean": 15.68,
+        "max": 32.6,
         "n": 81
       },
       "longTasks": {
@@ -154,7 +154,7 @@
         "max": 0,
         "n": 0
       },
-      "liveSamples": 31,
+      "liveSamples": 32,
       "machine": "desktop"
     },
     {
@@ -166,15 +166,15 @@
         "p50": 0,
         "p95": 1,
         "mean": 0.2,
-        "max": 3,
+        "max": 2,
         "n": 41
       },
       "frameMs": 16.7,
       "scrub": {
-        "p50": 14.2,
-        "p95": 32.2,
-        "mean": 16.7,
-        "max": 57,
+        "p50": 15.3,
+        "p95": 32.5,
+        "mean": 18.31,
+        "max": 46,
         "n": 41
       },
       "longTasks": {
@@ -184,7 +184,7 @@
         "max": 0,
         "n": 0
       },
-      "liveSamples": 67,
+      "liveSamples": 55,
       "machine": "desktop"
     },
     {
@@ -195,16 +195,16 @@
       "late": {
         "p50": 0,
         "p95": 1,
-        "mean": 0.17,
-        "max": 1,
+        "mean": 0.2,
+        "max": 2,
         "n": 41
       },
       "frameMs": 16.7,
       "scrub": {
-        "p50": 14.5,
-        "p95": 30.4,
-        "mean": 16.45,
-        "max": 31.6,
+        "p50": 15.1,
+        "p95": 32,
+        "mean": 18.03,
+        "max": 47.2,
         "n": 41
       },
       "longTasks": {
@@ -214,7 +214,7 @@
         "max": 0,
         "n": 0
       },
-      "liveSamples": 59,
+      "liveSamples": 64,
       "machine": "desktop"
     },
     {
@@ -225,16 +225,16 @@
       "late": {
         "p50": 1,
         "p95": 1,
-        "mean": 0.9,
+        "mean": 0.88,
         "max": 1,
         "n": 41
       },
       "frameMs": 16.7,
       "scrub": {
-        "p50": 30.9,
-        "p95": 32.2,
-        "mean": 29.2,
-        "max": 33.3,
+        "p50": 31.6,
+        "p95": 32.4,
+        "mean": 29.59,
+        "max": 33.2,
         "n": 41
       },
       "longTasks": {
@@ -253,7 +253,7 @@
       "pass": true,
       "notes": [],
       "drops": 0,
-      "presented": 1039,
+      "presented": 1038,
       "boundaryDrops": 0,
       "longTasks": {
         "p50": 0,
@@ -289,13 +289,13 @@
       "pass": true,
       "notes": [],
       "drops": 0,
-      "presented": 810,
+      "presented": 363,
       "lag": {
         "p50": 0.02,
         "p95": 0.03,
         "mean": 0.02,
         "max": 0.03,
-        "n": 810
+        "n": 363
       },
       "stallShare": 0,
       "decay": {
@@ -303,8 +303,8 @@
         "last": 0
       },
       "clock": {
-        "lead": 0.04,
-        "reported": 0.04
+        "lead": 0.22,
+        "reported": 0.22
       },
       "longTasks": {
         "p50": 0,
@@ -315,9 +315,9 @@
       },
       "liveSamples": 120,
       "liveSources": 12,
-      "keptSources": 20,
-      "warmMb": 354,
-      "memMb": 1110,
+      "keptSources": 12,
+      "warmMb": 0,
+      "memMb": 771,
       "machine": "desktop"
     },
     {
@@ -326,13 +326,13 @@
       "pass": true,
       "notes": [],
       "drops": 0,
-      "presented": 3240,
+      "presented": 3242,
       "lag": {
         "p50": 0.02,
         "p95": 0.03,
         "mean": 0.02,
         "max": 0.03,
-        "n": 3240
+        "n": 3242
       },
       "stallShare": 0,
       "decay": {
@@ -363,13 +363,13 @@
       "pass": true,
       "notes": [],
       "drops": 0,
-      "presented": 220,
+      "presented": 222,
       "lag": {
         "p50": 0.02,
         "p95": 0.03,
         "mean": 0.02,
         "max": 0.03,
-        "n": 220
+        "n": 222
       },
       "stallShare": 0,
       "decay": {
@@ -400,13 +400,13 @@
       "pass": true,
       "notes": [],
       "drops": 0,
-      "presented": 1567,
+      "presented": 1566,
       "lag": {
         "p50": 0.02,
         "p95": 0.04,
         "mean": 0.02,
         "max": 0.04,
-        "n": 1567
+        "n": 1566
       },
       "stallShare": 0,
       "decay": {
@@ -418,11 +418,11 @@
         "reported": 0.04
       },
       "longTasks": {
-        "p50": 280,
-        "p95": 280,
-        "mean": 280,
-        "max": 280,
-        "n": 1
+        "p50": 165,
+        "p95": 185,
+        "mean": 134,
+        "max": 185,
+        "n": 4
       },
       "liveSamples": 120,
       "liveSources": 12,
@@ -474,13 +474,13 @@
       "pass": true,
       "notes": [],
       "drops": 0,
-      "presented": 3444,
+      "presented": 3438,
       "lag": {
         "p50": 0.01,
         "p95": 0.01,
         "mean": 0.01,
-        "max": 0.01,
-        "n": 3444
+        "max": 0.02,
+        "n": 3438
       },
       "stallShare": 0,
       "decay": {
@@ -492,11 +492,11 @@
         "reported": 0.04
       },
       "longTasks": {
-        "p50": 0,
-        "p95": 0,
-        "mean": 0,
-        "max": 0,
-        "n": 0
+        "p50": 96,
+        "p95": 96,
+        "mean": 96,
+        "max": 96,
+        "n": 1
       },
       "liveSamples": 10,
       "liveSources": 1,
@@ -529,11 +529,11 @@
         "reported": 0.04
       },
       "longTasks": {
-        "p50": 57,
-        "p95": 57,
-        "mean": 57,
-        "max": 57,
-        "n": 1
+        "p50": 0,
+        "p95": 0,
+        "mean": 0,
+        "max": 0,
+        "n": 0
       },
       "liveSamples": 10,
       "liveSources": 1,
@@ -550,7 +550,7 @@
       "drops": 0,
       "presented": 3444,
       "lag": {
-        "p50": 0.01,
+        "p50": 0.02,
         "p95": 0.03,
         "mean": 0.02,
         "max": 0.03,
@@ -566,11 +566,11 @@
         "reported": 0.04
       },
       "longTasks": {
-        "p50": 0,
-        "p95": 0,
-        "mean": 0,
-        "max": 0,
-        "n": 0
+        "p50": 67,
+        "p95": 67,
+        "mean": 67,
+        "max": 67,
+        "n": 1
       },
       "liveSamples": 10,
       "liveSources": 1,
@@ -588,7 +588,7 @@
       "presented": 3444,
       "lag": {
         "p50": 0.01,
-        "p95": 0.01,
+        "p95": 0.02,
         "mean": 0.01,
         "max": 0.02,
         "n": 3444
@@ -659,13 +659,13 @@
       "pass": true,
       "notes": [],
       "drops": 0,
-      "presented": 1620,
+      "presented": 1621,
       "lag": {
         "p50": 0.02,
         "p95": 0.03,
         "mean": 0.02,
         "max": 0.03,
-        "n": 1620
+        "n": 1621
       },
       "stallShare": 0,
       "decay": {
@@ -728,18 +728,18 @@
       "bucket": "playback",
       "pass": true,
       "notes": [],
-      "drops": 4,
-      "presented": 1096,
+      "drops": 2,
+      "presented": 1094,
       "lag": {
         "p50": 0.02,
         "p95": 0.03,
-        "mean": 0.02,
+        "mean": 0.01,
         "max": 0.03,
         "n": 1092
       },
       "stallShare": 0,
       "decay": {
-        "first": 0.011,
+        "first": 0.005,
         "last": 0
       },
       "clock": {
@@ -747,11 +747,11 @@
         "reported": 0.04
       },
       "longTasks": {
-        "p50": 200,
-        "p95": 200,
-        "mean": 144.5,
-        "max": 200,
-        "n": 2
+        "p50": 161,
+        "p95": 162,
+        "mean": 132.33,
+        "max": 162,
+        "n": 3
       },
       "liveSamples": 10,
       "liveSources": 1,
