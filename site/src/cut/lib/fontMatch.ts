@@ -133,7 +133,7 @@ export async function rankFaces(
   ref: InkMask,
   text: string,
   faces: TitleFace[],
-  fontStack: (font: string) => string
+  fontStack: (font: string, text?: string) => string
 ): Promise<FaceMatch[]> {
   if (!ref.box) throw new Error("No type stands out from its ground in that region.");
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -158,7 +158,7 @@ export async function rankFaces(
   const ranked: FaceMatch[] = [];
   try {
     for (const face of faces) {
-      const css = `${face.italic ? "italic " : ""}${face.weight} ${PROBE_PX}px ${fontStack(face.font)}`;
+      const css = `${face.italic ? "italic " : ""}${face.weight} ${PROBE_PX}px ${fontStack(face.font, text)}`;
       await ensureFontLoaded(css, lines.join(" "));
       let score = 0;
       let tracking = 0;
@@ -188,10 +188,10 @@ export async function inkOffset(
   px: number,
   tracking: number,
   text: string,
-  fontStack: (font: string) => string
+  fontStack: (font: string, text?: string) => string
 ): Promise<{ dx: number; dy: number } | null> {
   const lines = text.split("\n");
-  const css = `${face.italic ? "italic " : ""}${face.weight} ${px}px ${fontStack(face.font)}`;
+  const css = `${face.italic ? "italic " : ""}${face.weight} ${px}px ${fontStack(face.font, text)}`;
   await ensureFontLoaded(css, text);
   const lineH = px * LINE_HEIGHT;
   const w = Math.ceil(px * (Math.max(...lines.map((l) => [...l].length)) * (1.4 + Math.max(0, tracking)) + 2));
