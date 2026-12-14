@@ -10,14 +10,11 @@
 export const geminiModels = {
   flash: "gemini-3.8-flash",
   flashLite: "gemini-3.1-flash-lite",
-  // Generative image editing/generation ("nano banana 2.1"). Bump here when
-  // adopting a newer image model.
-  flashImage: "gemini-nano-banana-2.1",
-  // "Nano banana pro": higher-fidelity image editing/generation that takes a real
-  // aspectRatio + imageSize (1K/2K/4K) via imageConfig. GA since 2026-05-28 (the
-  // -preview id was shut down 2026-06-25); served only on Vertex's global
-  // endpoint, which our client already targets.
-  proImage: "gemini-3-pro-image",
+  // Generative image editing/generation ("Nano Banana 3"): takes an
+  // aspectRatio + imageSize via imageConfig and up to 14 reference images.
+  // Served only on Vertex's global endpoint, which our client targets. Bump
+  // here when adopting a newer image model.
+  image: "gemini-nano-banana-3",
 } as const;
 
 export type GeminiModel = (typeof geminiModels)[keyof typeof geminiModels];
@@ -80,6 +77,31 @@ export function geminiOmniRenderUnits(
   return Math.max(1, Math.ceil((seconds * geminiOmniTokensPerSecond[resolution]) / geminiOmniUnitTokens));
 }
 
+// Image sizes a generation can be asked for. The image panel, the chat tool
+// schema, and the adapter all read this list; 1K is the model's default.
+export const geminiImageSizes = ["1K", "2K", "4K"] as const;
+
+export type GeminiImageSize = (typeof geminiImageSizes)[number];
+
+export const geminiImageDefaultSize: GeminiImageSize = "1K";
+
+// Output tokens per generated image, by size — the unit the image model
+// bills in. Example: a 4K image is 3,780 tokens, 3.4x a 1K one.
+const geminiImageTokensPerSize: Record<GeminiImageSize, number> = {
+  "1K": 1_120,
+  "2K": 1_680,
+  "4K": 3_780,
+};
+
+/** The billing unit for an image: 140 output tokens, the largest count every
+ * size is a whole multiple of. */
+export const geminiImageUnitTokens = 140;
+
+/** Billing units for one image at a size: 1K is 8, 2K 12, 4K 27. */
+export function geminiImageUnits(size: GeminiImageSize = geminiImageDefaultSize): number {
+  return geminiImageTokensPerSize[size] / geminiImageUnitTokens;
+}
+
 // Generative speech (Gemini TTS): text in, spoken audio out. The text is read
 // verbatim; delivery rides a separate style field and momentary sounds are
 // angle-bracket tags like <laugh>. Bump here when adopting a newer TTS model.
@@ -123,7 +145,7 @@ export const geminiModelRoles = {
   // Fast structured task-intent and follow-up decisions.
   fastDecision: geminiModels.flashLite,
   // Generative image editing and generation.
-  imageGeneration: geminiModels.proImage,
+  imageGeneration: geminiModels.image,
   // Production review: the director judging rendered takes and minted frames
   // against the plan, sheets, and benchmarks. Runs the strongest multimodal
   // judge we serve — bump here to upgrade every review gate at once.

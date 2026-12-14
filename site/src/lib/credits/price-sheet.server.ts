@@ -7,7 +7,12 @@ import {
   type MusicLength,
 } from "@/lib/credits/price-sheet";
 import type { NormalizedUsage } from "@/lib/credits/provider-pricing";
-import { geminiOmniDurationSeconds, geminiOmniResolutions } from "@/lib/inference/gemini-models";
+import {
+  geminiImageDefaultSize,
+  geminiImageSizes,
+  geminiOmniDurationSeconds,
+  geminiOmniResolutions,
+} from "@/lib/inference/gemini-models";
 import type { AssetGenerationRequest, InferenceProvider } from "@/lib/inference/providers";
 import { createProviderRegistry } from "@/lib/inference/router";
 
@@ -69,7 +74,14 @@ export async function loadCreditPriceSheet(
     durationMillis: SPEECH_MINUTE_MILLIS,
   });
 
-  return { video, image: await price(assetRequest("image")), music, speechMinute };
+  // Each image size bills its own units; `image` is the default size's price.
+  const imageBySize = Object.fromEntries(
+    await Promise.all(
+      geminiImageSizes.map(async (imageSize) => [imageSize, await price(assetRequest("image", { imageSize }))] as const),
+    ),
+  );
+
+  return { video, image: imageBySize[geminiImageDefaultSize], imageBySize, music, speechMinute };
 }
 
 function registryLookup(): AssetProviderLookup {

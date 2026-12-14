@@ -1,5 +1,5 @@
 // Generates the bundled Cut stock-image catalog with the same Vertex image model
-// the app uses (geminiModels.flashImage), then writes the typed manifest the
+// the app uses (geminiModels.image), then writes the typed manifest the
 // editor imports. Idempotent: items whose file already exists are skipped, so
 // re-running fills gaps or picks up new catalog entries only.
 //
@@ -32,7 +32,7 @@ interface CatalogItem {
   prompt: string;
 }
 
-const MODEL = geminiModels.flashImage;
+const MODEL = geminiModels.image;
 const TAG_MODEL = geminiModels.flash;
 const OUT_DIR = path.join(import.meta.dirname, "..", "public", "cut-stock");
 const MANIFEST = path.join(import.meta.dirname, "..", "src", "cut", "lib", "stockManifest.ts");

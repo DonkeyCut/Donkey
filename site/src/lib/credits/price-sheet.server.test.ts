@@ -6,7 +6,7 @@ import { createGeminiImageAssetProvider } from "@/lib/inference/adapters/gemini-
 import { createGeminiMusicAssetProvider } from "@/lib/inference/adapters/gemini-music";
 import { createGeminiOmniVideoAssetProvider } from "@/lib/inference/adapters/gemini-omni-video";
 import { createGeminiSpeechAssetProvider } from "@/lib/inference/adapters/gemini-speech";
-import { geminiOmniDurationSeconds, geminiOmniResolutions } from "@/lib/inference/gemini-models";
+import { geminiImageSizes, geminiOmniDurationSeconds, geminiOmniResolutions } from "@/lib/inference/gemini-models";
 import type { AssetGenerationRequest, InferenceProvider } from "@/lib/inference/providers";
 import { stubModule } from "@/lib/testing/stubModule";
 
@@ -104,6 +104,17 @@ describe("the price sheet the buttons read", () => {
     expect(sheet.image).toBe(await charged(request("image")));
     expect(sheet.music.clip).toBe(await charged(request("music", { variant: "clip" })));
     expect(sheet.music.song).toBe(await charged(request("music", { variant: "song" })));
+  });
+
+  // Each image size bills its own output tokens, so 4K costs more than 1K.
+  test("an image at each size matches the charge", async () => {
+    rows = [];
+    const sheet = await loadCreditPriceSheet(providerFor);
+    for (const imageSize of geminiImageSizes) {
+      expect(sheet.imageBySize[imageSize]).toBe(await charged(request("image", { imageSize })));
+    }
+    expect(sheet.image).toBe(sheet.imageBySize["1K"]);
+    expect(Number(sheet.imageBySize["4K"])).toBeGreaterThan(Number(sheet.imageBySize["1K"]));
   });
 
   test("a minute of speech bills at the speech model's rate", async () => {

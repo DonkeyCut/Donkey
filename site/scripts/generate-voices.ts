@@ -23,7 +23,7 @@ import sharp from "sharp";
 import { geminiModels, geminiTtsModels } from "../src/lib/inference/gemini-models";
 import { SPEECH_VOICES, VOICE_SAMPLE_TEXT } from "../src/cut/lib/voices";
 
-const IMAGE_MODEL = geminiModels.flashImage;
+const IMAGE_MODEL = geminiModels.image;
 const TTS_MODEL = geminiTtsModels.flash;
 const OUT_DIR = path.join(import.meta.dirname, "..", "public", "cut", "voices");
 const PORTRAIT_EDGE = 512;

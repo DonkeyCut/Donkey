@@ -314,14 +314,10 @@ const geminiModelPricing: Record<GeminiModel, ProviderCreditPricing> = {
     output: "1.5",
     inputAudio: "0.5",
   }),
-  // Generative image editing/generation ("nano banana 2.1") bills per output
-  // image: $0.0336 at 1K, the size the scripts render.
-  [geminiModels.flashImage]: { generationCostMicros: usdWithMargin("0.0336") },
-  // "Nano banana pro" bills per output image by resolution: $0.134 at 1K/2K, $0.24 at
-  // 4K. Our per-image price can't vary by resolution, so this charges the 1K/2K rate
-  // (the default is 2K); 4K currently under-bills. Make billing resolution-aware before
-  // relying on heavy 4K use.
-  [geminiModels.proImage]: { generationCostMicros: usdWithMargin("0.134") },
+  // Generative image editing/generation ("Nano Banana 3") bills image output
+  // at $30/1M tokens. The adapter counts each image in units of 140 tokens
+  // (geminiImageUnits), so 1K bills 8 units ($0.0336) and 4K 27 ($0.1134).
+  [geminiModels.image]: { generationCostMicros: usdWithMargin("0.0042") },
 };
 
 // Generative speech (Gemini TTS) bills by seconds of synthesized audio: audio out runs

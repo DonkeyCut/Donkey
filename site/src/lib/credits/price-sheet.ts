@@ -18,8 +18,10 @@ export const autoVideoLength = "auto";
 export type CreditPriceSheet = {
   /** A whole render by resolution, then by length in seconds or "auto". */
   video: Record<string, Record<string, string>>;
-  /** One generated image. */
+  /** One generated image at the default size. */
   image: string;
+  /** One generated image by size. */
+  imageBySize: Record<string, string>;
   /** One music track per length. */
   music: Record<MusicLength, string>;
   /** A minute of synthesized speech. */
@@ -37,9 +39,11 @@ export function videoRenderMicros(
   return price === undefined ? null : creditStringToMicros(price);
 }
 
-/** Micros for `count` separate image requests. */
-export function imageMicros(sheet: CreditPriceSheet, count: number): bigint {
-  return creditStringToMicros(sheet.image) * BigInt(count);
+/** Micros for `count` separate image requests at one size; null for a size
+ * the sheet lacks. */
+export function imageMicros(sheet: CreditPriceSheet, size: string, count: number): bigint | null {
+  const price = sheet.imageBySize[size];
+  return price === undefined ? null : creditStringToMicros(price) * BigInt(count);
 }
 
 /** Micros for `takes` separate music requests of one length. */
@@ -52,6 +56,7 @@ export type CreditPriceQuote = {
   creditsPerDollar: number;
   video: Record<string, Record<string, number>>;
   image: number;
+  imageBySize: Record<string, number>;
   music: Record<MusicLength, number>;
   voiceoverPerMinute: number;
 };
@@ -69,6 +74,7 @@ export function creditPriceQuote(sheet: CreditPriceSheet): CreditPriceQuote {
     creditsPerDollar,
     video,
     image: credits(sheet.image),
+    imageBySize: Object.fromEntries(Object.entries(sheet.imageBySize).map(([size, price]) => [size, credits(price)])),
     music: { clip: credits(sheet.music.clip), song: credits(sheet.music.song) },
     voiceoverPerMinute: credits(sheet.speechMinute),
   };

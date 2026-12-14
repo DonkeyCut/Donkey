@@ -12,7 +12,12 @@ import {
   type GeminiClientFactory,
 } from "@/lib/inference/adapters/gemini-client";
 import { providerCreditPricing } from "@/lib/credits/provider-pricing";
-import { geminiModelRoles } from "@/lib/inference/gemini-models";
+import {
+  geminiImageSizes,
+  geminiImageUnits,
+  geminiModelRoles,
+  type GeminiImageSize,
+} from "@/lib/inference/gemini-models";
 import { ensureConfigured } from "@/lib/inference/http";
 import { isJsonObject, toJsonObject, toJsonValue } from "@/lib/inference/json";
 import {
@@ -78,6 +83,7 @@ export function createGeminiImageAssetProvider(
   async function generateAsset({
     generationId,
     request,
+    generationCount,
   }: AssetGenerationProviderRequest): Promise<AssetGenerationProviderResult> {
     ensureConfigured(configured);
 
@@ -131,12 +137,15 @@ export function createGeminiImageAssetProvider(
       });
     }
 
+    // The route settled the units through assetGenerationCountFor and the
+    // preflight held the balance to them, so bill exactly that count.
+    const units = generationCount ?? imageUnits(toJsonObject(request.parameters ?? {}));
     return {
       provider: providerID,
       model,
       status: "completed",
       outputs,
-      usage: { generationCount: outputs.length },
+      usage: { generationCount: units },
       metadata: { provider: providerID, api: "generateContent" },
     };
   }
@@ -161,6 +170,9 @@ export function createGeminiImageAssetProvider(
     capabilities: ["image"],
     listModels,
     assetModelFor: (request) => resolveModel(request.model),
+    // Units by the requested size, read off the parameters alone, so a
+    // reference image never leaves storage before the balance clears.
+    assetGenerationCountFor: async (request) => imageUnits(toJsonObject(request.parameters ?? {})),
     generateAsset,
     refreshAsset,
   };
@@ -169,7 +181,14 @@ export function createGeminiImageAssetProvider(
 // Frame + detail the caller passes through request.parameters. aspectRatio and imageSize
 // map to the model's imageConfig; imageSize is whitelisted so a stray value never earns a
 // Vertex 400. Returns undefined when neither is set, so text-only calls send no config.
-const IMAGE_SIZES = new Set(["1K", "2K", "4K"]);
+const IMAGE_SIZES = new Set<string>(geminiImageSizes);
+
+// Billing units for one image at the requested size; an unset or unknown
+// size renders at the model's default.
+function imageUnits(parameters: JsonObject): number {
+  const imageSize = stringValue(parameters.imageSize);
+  return geminiImageUnits(imageSize && IMAGE_SIZES.has(imageSize) ? (imageSize as GeminiImageSize) : undefined);
+}
 
 function imageConfigFromParameters(
   parameters: JsonObject | undefined,

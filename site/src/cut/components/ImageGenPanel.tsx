@@ -101,8 +101,8 @@ export function ImageGenPanel({ projectId }: { projectId: string }) {
       .setAspect(nearestAspect(useEditor.getState().aspect, IMAGE_ASPECTS));
   }, []);
 
-  // One image per press, at a flat price whatever its size.
-  const cost = useGenerateCost((sheet) => imageMicros(sheet, 1));
+  // One image per press, priced at the chosen size.
+  const cost = useGenerateCost((sheet) => imageMicros(sheet, resolution, 1));
 
   const go = () => {
     const { text, refs: all } = collectRefs(prompt.trim(), refs, candidates);
