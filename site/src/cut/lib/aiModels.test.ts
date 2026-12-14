@@ -113,6 +113,22 @@ describe("models the signed-in account runs", () => {
     expect(runnableChatModel("gpt-5.6-terra", upgraded)).toBe("gpt-6.1-terra");
   });
 
+  // GPT-6.3 Astra and GPT-6.2 Sol roll out by plan, so the models they
+  // succeed stay for accounts that have not moved yet.
+  test("Astra and Sol picks move to their successors where the account runs them", () => {
+    const moved: ChatProviders = {
+      ...providers,
+      codex: { available: true, note: "", installed: true, models: ["gpt-6.3-astra", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.1-sol"] },
+    };
+    const offered = AI_MODELS.filter((m) => pickerOffers(m, moved)).map((m) => m.id);
+    expect(offered).toContain("gpt-6.3-astra");
+    expect(offered).toContain("gpt-6.2-sol");
+    expect(offered).not.toContain("gpt-6-astra");
+    expect(offered).not.toContain("gpt-6.1-sol");
+    expect(runnableChatModel("gpt-6-astra", moved)).toBe("gpt-6.3-astra");
+    expect(runnableChatModel("gpt-6.1-sol", moved)).toBe("gpt-6.2-sol");
+  });
+
   test("a pick whose CLI is missing moves to an installed CLI before Gemini", () => {
     const off = { available: false, note: "", installed: false };
     const claudeOnly: ChatProviders = { ...providers, codex: off };
@@ -121,7 +137,7 @@ describe("models the signed-in account runs", () => {
 
   test("an engine that names no account models leaves every model runnable", () => {
     const unlisted: ChatProviders = { ...providers, codex: { available: true, note: "", installed: true } };
-    expect(runnableChatModel("gpt-6.1-sol", unlisted)).toBe("gpt-6.1-sol");
+    expect(runnableChatModel("gpt-6.2-sol", unlisted)).toBe("gpt-6.2-sol");
   });
 
   test("a pick whose provider is not installed moves to the first installed one", () => {
