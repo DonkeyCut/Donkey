@@ -204,11 +204,13 @@ const MACHINES: Machine[] = [
   // The nightly runner: a four-core virtual machine with no video decoder,
   // so every frame is software, and a shared host under it. Nothing is
   // throttled — the runner is already the slow machine — and the decode
-  // factor is read off its reports: a jump's tick runs to eighty-odd
-  // milliseconds there and lands four to five frames late, a drag's tail
-  // within five. Six clears every clean run; the outliers a shared host adds
-  // are what the majority rule is for.
-  { name: "ci", cpu: 1, slots: 0, softwareMs: 0, decodeLanes: 4, outputLatencyS: 0, netKbps: 0, rttMs: 0, software: true, decode: 6, lagP95S: 0.05, stallShare: 0.002, lateShare: 0.02, decayFloor: 0.02 },
+  // factor is read off its reports. The hosts behind one image come in two
+  // speeds: on a fast one a jump's tick runs to eighty-odd milliseconds and
+  // lands four frames late, on a slow one to a hundred and forty and seven to
+  // eight frames, with a drag's tail within eight. A slow host is slow for
+  // every rerun, so the factor covers it: eight clears both, and the majority
+  // rule takes the rare frame past that.
+  { name: "ci", cpu: 1, slots: 0, softwareMs: 0, decodeLanes: 4, outputLatencyS: 0, netKbps: 0, rttMs: 0, software: true, decode: 8, lagP95S: 0.05, stallShare: 0.002, lateShare: 0.02, decayFloor: 0.02 },
 ];
 
 const MACHINE_NAME = arg("--machine") ?? "desktop";
