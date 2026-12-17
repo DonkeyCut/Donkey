@@ -24,7 +24,7 @@ import { captureCloudBackend } from "./backend/cloud";
 import { downloadFile, downloadFromUrl } from "./download";
 import { bitrateFor, canRenderInBrowser, renderProjectToMp4, renderStemsArchive, type RenderedExport, type RenderTiming, type SourceExportProfile } from "./exportRender";
 import { planStems, type StemDef } from "./stems";
-import { putSigned } from "./media";
+import { putSigned, putSignedResending } from "./media";
 import { withAssetColors } from "./mediaRead";
 import { renderRemovalPieces } from "./removalVideo";
 import { renderCardPieces } from "./cameraCardVideo";
@@ -1948,7 +1948,7 @@ export async function runBrowserExport(
     });
 
     try {
-      await putSigned(claimed.url, rendered.file, claimed.type ?? "video/mp4", {
+      await putSignedResending(claimed.url, rendered.file, claimed.type ?? "video/mp4", {
         signal: opts.signal,
         onProgress: (fraction) => opts.onProgress?.(0.9 + fraction * 0.1),
       });
@@ -1960,7 +1960,7 @@ export async function runBrowserExport(
     const stems = await stemsArchive(projectId, doc, settings, opts.signal);
     if (stems) {
       try {
-        await putSigned(claimed.stemsUrl!, stems.file, STEMS_MIME, { signal: opts.signal });
+        await putSignedResending(claimed.stemsUrl!, stems.file, STEMS_MIME, { signal: opts.signal });
       } finally {
         void stems.discard();
       }

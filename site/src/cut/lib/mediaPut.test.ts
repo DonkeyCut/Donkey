@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import { putSigned } from "./media";
+import { putSigned, putSignedResending } from "./media";
 import { ConnectionLostError } from "./network";
 import { UserError } from "./userError";
 
@@ -10,9 +10,14 @@ afterEach(() => {
   for (const restore of restores.splice(0)) restore();
 });
 
+type Outcome = { status: number; body?: string } | "dropped";
+
 /** A stand-in XHR whose send ends the way `outcome` says, after reporting
- * `sent` bytes of upload progress. */
-function fakeXhr(outcome: { status: number; body?: string } | "dropped", sent = 0) {
+ * `sent` bytes of upload progress. A list plays one outcome per send, e.g.
+ * a drop and then a stored file. */
+function fakeXhr(outcome: Outcome | Outcome[], sent = 0) {
+  const outcomes = Array.isArray(outcome) ? [...outcome] : [];
+  const sends = { count: 0 };
   class FakeXhr {
     status = 0;
     responseText = "";
@@ -24,14 +29,16 @@ function fakeXhr(outcome: { status: number; body?: string } | "dropped", sent = 
     setRequestHeader() {}
     abort() {}
     send(body: Blob) {
+      sends.count++;
+      const now = Array.isArray(outcome) ? outcomes.shift()! : outcome;
       queueMicrotask(() => {
         this.upload.onprogress?.({ lengthComputable: true, loaded: sent, total: body.size });
-        if (outcome === "dropped") {
+        if (now === "dropped") {
           this.onerror?.();
           return;
         }
-        this.status = outcome.status;
-        this.responseText = outcome.body ?? "";
+        this.status = now.status;
+        this.responseText = now.body ?? "";
         this.onload?.();
       });
     }
@@ -43,6 +50,16 @@ function fakeXhr(outcome: { status: number; body?: string } | "dropped", sent = 
     if (had) (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = before;
     else delete (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
   });
+  return sends;
+}
+
+/** Run every pause at once, so a resend's wait costs the test nothing. */
+function skipPauses() {
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+    run();
+    return 0;
+  }) as unknown as typeof setTimeout);
+  restores.push(() => timers.mockRestore());
 }
 
 const R2_REFUSAL = "<?xml version=\"1.0\"?><Error><Code>SignatureDoesNotMatch</Code><Message>no</Message></Error>";
@@ -88,4 +105,56 @@ test("a refused upload without XHR names the status too", async () => {
   expect(err.code).toBe("upload_failed");
   expect(String(err.cause?.message)).toContain("403");
   expect(String(err.cause?.message)).toContain("SignatureDoesNotMatch");
+});
+
+test("a resending upload the connection dropped goes again and lands", async () => {
+  skipPauses();
+  const sends = fakeXhr(["dropped", "dropped", { status: 200 }], 3);
+
+  await putSignedResending("https://r2.example/put", new Blob(["video"]), "video/mp4");
+
+  expect(sends.count).toBe(3);
+});
+
+test("a resending upload gives up once every resend dropped", async () => {
+  skipPauses();
+  const sends = fakeXhr("dropped", 3);
+  const err = await putSignedResending("https://r2.example/put", new Blob(["video"]), "video/mp4").catch((e) => e);
+
+  expect(err instanceof ConnectionLostError).toBe(true);
+  expect(err.cause?.name).toBe("ConnectionDropped");
+  expect(sends.count).toBe(4);
+});
+
+test("a resending upload the storage refused is sent once", async () => {
+  skipPauses();
+  const sends = fakeXhr({ status: 403, body: R2_REFUSAL });
+  const err = await putSignedResending("https://r2.example/put", new Blob(["video"]), "video/mp4").catch((e) => e);
+
+  expect(err.code).toBe("upload_failed");
+  expect(sends.count).toBe(1);
+});
+
+test("a resending upload of a file the browser can no longer read is sent once", async () => {
+  skipPauses();
+  const sends = fakeXhr("dropped");
+  const file = new Blob(["video"]);
+  const unreadable = new DOMException("The requested file could not be read.", "NotReadableError");
+  spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => Promise.reject(unreadable) } as unknown as Blob);
+  const err = await putSignedResending("https://r2.example/put", file, "video/mp4").catch((e) => e);
+
+  expect(err.cause).toBe(unreadable);
+  expect(sends.count).toBe(1);
+});
+
+test("a resending upload stops when the export is cancelled", async () => {
+  const sends = fakeXhr("dropped", 3);
+  const stop = new AbortController();
+  const put = putSignedResending("https://r2.example/put", new Blob(["video"]), "video/mp4", { signal: stop.signal });
+  await new Promise((r) => setTimeout(r, 0));
+  stop.abort();
+  const err = await put.catch((e) => e);
+
+  expect(err.name).toBe("AbortError");
+  expect(sends.count).toBe(1);
 });

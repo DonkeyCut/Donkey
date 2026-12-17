@@ -14,7 +14,7 @@ import { errorFromBody, replyError, UserError } from "./userError";
 import { encodeWav } from "./cloudTranscribe";
 import { allowance, canvasBytes, holdMemory } from "./memoryBudget";
 import { normalizeLink } from "./link";
-import { ConnectionLostError } from "./network";
+import { ConnectionLostError, fetchDropped } from "./network";
 import { downloadFromUrl } from "./download";
 import { FONT_RE, LUT_RE } from "./libraryFileType";
 import { markUploadStored, startUpload, uploadInFlight } from "./importQueue";
@@ -288,6 +288,9 @@ function uploadRefused(status: number, body: string): UserError {
   return err;
 }
 
+// The name a dropped PUT's cause carries while the file is still readable.
+const CONNECTION_DROPPED = "ConnectionDropped";
+
 /**
  * A PUT that got no answer. The browser reports a body it could not read the
  * same way as a dropped connection, so the file is read once more: a read
@@ -299,7 +302,7 @@ async function uploadDropped(file: Blob, sent: number): Promise<ConnectionLostEr
   try {
     await file.slice(0, 1).arrayBuffer();
     const dropped = new Error(`The connection dropped after ${sent} of ${file.size} bytes.`);
-    dropped.name = "ConnectionDropped";
+    dropped.name = CONNECTION_DROPPED;
     err.cause = dropped;
   } catch (readErr) {
     err.cause = readErr;
@@ -345,6 +348,61 @@ export function putSigned(
     opts?.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(file);
   });
+}
+
+// The pause before each resend of a PUT the connection dropped, e.g. a Wi-Fi
+// blip or a network switch near the end of a long upload.
+const RESEND_DELAYS_MS = [2000, 5000, 15000];
+
+/** Whether a PUT failed because the connection dropped while the file stayed
+ * readable, so the same bytes can go again. */
+function droppedMidway(err: unknown): boolean {
+  if (err instanceof ConnectionLostError) {
+    return err.cause instanceof Error && err.cause.name === CONNECTION_DROPPED;
+  }
+  return fetchDropped(err);
+}
+
+/** Wait `ms`, or reject the moment `signal` aborts. */
+function pauseFor(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cancelled = () => new DOMException("Upload cancelled.", "AbortError");
+    if (signal?.aborted) {
+      return reject(cancelled());
+    }
+    const stop = () => {
+      clearTimeout(timer);
+      reject(cancelled());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
+/** `putSigned` for bytes that took minutes to make, e.g. a rendered export.
+ * A PUT the connection dropped goes again after each pause: the signed URL
+ * takes the same bytes as often as they come, and remaking them costs the
+ * whole render. A refusal, an unreadable file, or a cancel ends it at once. */
+export async function putSignedResending(
+  url: string,
+  file: Blob,
+  mime?: string,
+  opts?: { onProgress?: (fraction: number) => void; signal?: AbortSignal }
+): Promise<void> {
+  for (const delay of RESEND_DELAYS_MS) {
+    try {
+      return await putSigned(url, file, mime, opts);
+    } catch (err) {
+      if (!droppedMidway(err)) {
+        throw err;
+      }
+      await pauseFor(delay, opts?.signal);
+    }
+  }
+  return putSigned(url, file, mime, opts);
 }
 
 /** A multipart POST with upload progress and a cancel, answering the stored
