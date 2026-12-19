@@ -323,6 +323,30 @@ describe("ChatGPT OAuth boundary", () => {
     expect(await exchangeToken(refresh, config, db)).toBeNull();
     expect(await accessIdentity(rotated!.access_token, config, db)).toBeNull();
   });
+  test("each refresh renews the connection, so one in use never lapses", async () => {
+    const { db, exchange, grants, tokens } = createTestContext();
+    const code = await createCode("owner", input, config, db);
+    const pair = (await exchangeToken(exchange(code), config, db))!;
+    const grant = [...grants.values()][0];
+    const refresh = (refreshToken: string): Exchange => ({
+      grant_type: "refresh_token",
+      client_id: CLIENT_ID,
+      resource: input.resource,
+      refresh_token: refreshToken,
+    });
+
+    // The daily refresh on day 30: an hour of the connection's window is left.
+    grant.expiresAt = new Date(Date.now() + 3_600_000);
+    const rotated = (await exchangeToken(refresh(pair.refresh_token), config, db))!;
+    const renewed = Date.now() + config.refreshDays * 86_400_000;
+    expect(Math.abs(grant.expiresAt.getTime() - renewed)).toBeLessThan(5_000);
+    expect(tokens.get(tokenHash(rotated.refresh_token))!.expiresAt).toEqual(grant.expiresAt);
+    expect(rotated.expires_in).toBe(config.accessSeconds);
+
+    // A connection left idle past its window stays expired.
+    grant.expiresAt = new Date(Date.now() - 1);
+    expect(await exchangeToken(refresh(rotated.refresh_token), config, db)).toBeNull();
+  });
   test("resource substitution, expired tokens, and revocation deny access", async () => {
     const { db, exchange, tokens } = createTestContext();
     const code = await createCode("owner", input, config, db);

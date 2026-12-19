@@ -19,6 +19,11 @@ import { identitySigner } from "@/clients/chatgpt/server/oidc";
 import { z } from "zod";
 
 const oidcCodeSchema = z.object({ nonce: z.string().optional() });
+const DAY_MS = 86_400_000;
+
+/** A connection lives `refreshDays` past its latest code or refresh. */
+const connectionExpiry = (config: ChatgptConfig) =>
+  new Date(Date.now() + config.refreshDays * DAY_MS);
 
 /** The code and every rotated token belong to one revocable connection. */
 export async function createCode(
@@ -39,7 +44,7 @@ export async function createCode(
         scope: authorization.scope,
         redirectUri: authorization.redirect_uri,
         challenge: authorization.code_challenge,
-        expiresAt: new Date(Date.now() + config.refreshDays * 86_400_000),
+        expiresAt: connectionExpiry(config),
         tokens: {
           create: {
             hash: tokenHash(code),
@@ -107,7 +112,7 @@ export async function exchangeToken(
       return null;
     }
 
-    // Consumed hashes remain until the grant expires, so replay revokes the connection.
+    // Consumed hashes remain until they expire, so replay revokes the connection.
     if (token.consumedAt) {
       await tx.chatgptGrant.update({
         where: { id: grant.id },
@@ -160,7 +165,16 @@ export async function exchangeToken(
       return null;
     }
 
-    const pair = await issueTokenPair(tx, grant, config);
+    // Each refresh renews the connection, so one in use never lapses; one left
+    // idle for `refreshDays` expires.
+    const live = isRefresh
+      ? await tx.chatgptGrant.update({
+          where: { id: grant.id },
+          data: { expiresAt: connectionExpiry(config) },
+        })
+      : grant;
+
+    const pair = await issueTokenPair(tx, live, config);
     if (idToken)
       await tx.verification.deleteMany({
         where: { id: `chatgpt-oidc:${hash}` },

@@ -28,9 +28,9 @@ export async function cleanupConnections() {
       },
     }),
   ]);
-  // Keep used refresh tokens until the family expires so replay still revokes it.
+  // A used refresh token stays until it expires, so replaying it revokes the connection.
   const access = await prisma.chatgptToken.deleteMany({
-    where: { kind: { in: ["access", "embed", "session"] }, expiresAt: { lte: new Date() } },
+    where: { kind: { in: ["access", "refresh", "embed", "session"] }, expiresAt: { lte: new Date() } },
   });
   return Response.json({
     grants: grants.count,
