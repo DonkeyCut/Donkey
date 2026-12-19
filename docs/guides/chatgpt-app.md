@@ -71,11 +71,10 @@ exchange signs an ID token bound to the client and requested nonce; the public
 key is served at `/api/chatgpt/oauth/jwks`.
 
 Consent binds the browser, account, callback, scopes, resource, and S256 challenge.
-Codes are single use, refresh tokens rotate, and replay revokes the connection.
-Tokens are hashed, MCP and UserInfo check expiry, revocation, resource and scope
-on every request, and rate limits and daily cleanup apply. A signed-out
-authorization is remembered, so signing in from any tab returns to consent. Revocation leaves
-already issued media links valid until their normal expiry.
+Codes are single use, refresh tokens rotate and renew the connection, and replay
+revokes it. Tokens are hashed; MCP and UserInfo check expiry, revocation, resource
+and scope on every request under rate limits. Signing in from any tab resumes a
+signed-out authorization. Issued media links outlive revocation until they expire.
 
 ## Deployment and verification
 
