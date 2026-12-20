@@ -2252,6 +2252,15 @@ function readFailed(asset: MediaAsset, what: string, err: unknown, subject = ass
 // config it cannot open, or packets it failed on.
 const DECODER_REFUSALS = new Set(["EncodingError", "NotSupportedError"]);
 
+// The DOMException name a canvas gives a decoded frame it cannot read back:
+// Firefox's `Passed-in video frame is "broken"`.
+const FRAME_UNDRAWABLE = "InvalidStateError";
+
+/** Whether `err` is a decoded frame the canvas could not draw. */
+function frameUndrawable(err: unknown): boolean {
+  return err instanceof DOMException && err.name === FRAME_UNDRAWABLE;
+}
+
 /** Whether `err` is this page's decoders refusing a stream: a track no decoder
  * here opens (HEVC in Firefox), or a decoder failing on the packets it was
  * handed (a malformed MP3 track in a screen recording). */
@@ -2585,9 +2594,10 @@ export async function enrichAsset(asset: MediaAsset, src = asset.url) {
         void refineSceneCuts(asset.id, src, asset.duration).catch((err) => {
           // Scene cuts only sharpen the strip; the tiles already painted.
           // A decoder that gives up partway through the probe's many reads —
-          // "Decoding task did not complete" — leaves the midpoint strip for
-          // the session, and the probe is not asked of it again.
-          if (decodeRefused(err)) {
+          // "Decoding task did not complete", or a frame the canvas cannot
+          // draw even in software — leaves the midpoint strip for the
+          // session, and the probe is not asked of it again.
+          if (decodeRefused(err) || frameUndrawable(err)) {
             sceneProbeRefused.add(asset.id);
             console.warn(`[cut] scene probe refused for ${asset.fileName}`, err);
             return;

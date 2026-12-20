@@ -46,6 +46,18 @@ describe("baseFramesAt", () => {
     expect(opened.map((o) => !!o.software)).toEqual([false, true]);
   });
 
+  test("a decoded frame the canvas cannot draw goes on in software", async () => {
+    const opened: FrameSinkOptions[] = [];
+    // Firefox's readback of a hardware frame: Passed-in video frame is "broken".
+    dyingHardware(2, () => new DOMException('Passed-in video frame is "broken"', "InvalidStateError"), opened);
+
+    const got: number[] = [];
+    for await (const frame of baseFramesAt(url, [0, 1, 2, 3])) got.push(frame!.timestamp);
+
+    expect(got).toEqual([0, 1, 2, 3]);
+    expect(opened.map((o) => !!o.software)).toEqual([false, true]);
+  });
+
   test("a failure that is not the decoder's ends the read", async () => {
     const opened: FrameSinkOptions[] = [];
     dyingHardware(0, () => new Error("network gone"), opened);

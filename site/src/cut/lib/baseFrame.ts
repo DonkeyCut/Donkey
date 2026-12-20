@@ -187,18 +187,21 @@ export async function rawFrameAt(master: string, time: number, size: FrameSize):
   }
 }
 
-// The DOMException name WebCodecs gives a decoder that failed on its input.
-const DECODER_FAILURE = "EncodingError";
+// The DOMException names of a decoder that failed on its input, and of a
+// decoded frame the canvas cannot read back (Firefox: Passed-in video frame
+// is "broken").
+const DECODER_FAILURES = new Set(["EncodingError", "InvalidStateError"]);
 
-const decoderFailed = (err: unknown) => err instanceof DOMException && err.name === DECODER_FAILURE;
+const decoderFailed = (err: unknown) => err instanceof DOMException && DECODER_FAILURES.has(err.name);
 
 /** Base-rendering frames at ascending `times`, in one decode pass; null for a
  * time the track has no frame for.
  *
  * A machine's hardware decoder can refuse a stream every other decoder plays
  * — Linux VA-API, an Android MediaCodec, a phone out of sessions — and says
- * only "Decoding error.". The pass then goes on in software from the frame it
- * failed on; a software decoder that fails too ends the read. */
+ * only "Decoding error.", or hand back a frame the canvas cannot draw. The
+ * pass then goes on in software from the frame it failed on; a software
+ * decoder that fails too ends the read. */
 export async function* baseFramesAt(master: string, times: number[], size?: FrameSize): AsyncGenerator<WrappedCanvas | null> {
   // A stream this page cannot decode reads from its compat proxy, and the
   // proxy's own recipe draws it.
