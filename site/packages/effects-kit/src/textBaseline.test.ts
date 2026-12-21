@@ -50,7 +50,10 @@ async function baseline(o: TextOverlay, phase?: PaintPhase, host = env): Promise
   const canvas = new Canvas(frame.width, frame.height);
   const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
   await paintElement(ctx, o, { ...frame, phase }, host);
-  const data = ctx.getImageData(0, 0, frame.width, frame.height).data;
+
+  // Read through the canvas: a skia context holds its canvas weakly, so a
+  // collection during the paint would take the surface and fail the read.
+  const data = canvas.getContext("2d").getImageData(0, 0, frame.width, frame.height).data;
   for (let y = frame.height - 1; y >= 0; y--) {
     for (let x = 0; x < frame.width; x++) if (data[(y * frame.width + x) * 4 + 3] > 127) return y + 1;
   }
