@@ -19,6 +19,7 @@
 import {
   CanvasSource,
   canEncodeAudio,
+  canEncodeVideo,
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
   MovOutputFormat,
@@ -1219,7 +1220,7 @@ export async function renderProjectToMp4(
   settings: ExportSettings,
   opts: RenderOptions
 ): Promise<RenderedExport> {
-  const { resolve, onProgress, onTiming, signal } = opts;
+  const { resolve, onProgress, signal } = opts;
   const trim = sourceExportPlan(doc, settings);
   if (trim && (settings.codec === "h264" || settings.codec === "hevc")) {
     const inputs = new Map<string, ReturnType<typeof openMedia>>();
@@ -1282,8 +1283,6 @@ export async function renderProjectToMp4(
     if (signal?.aborted) throw new DOMException("Export canceled.", "AbortError");
   };
 
-  // Stage clocks for the timing report.
-  const timing: RenderTiming = { frames: 0, spanSec: span, audioMs: 0, prepareMs: 0, drawMs: 0, decodeMs: 0, encodeMs: 0, finalizeMs: 0 };
   const audioStart = performance.now();
 
   // The mix fills the first slice of the bar as its sources decode: over
@@ -1308,7 +1307,78 @@ export async function renderProjectToMp4(
     stop();
   }
 
-  timing.audioMs = performance.now() - audioStart;
+  const job: EncodeJob = { doc, settings, opts, stop, codec, from, span, mix, audioMs: performance.now() - audioStart };
+  try {
+    return await encodeDelivery(job, "no-preference");
+  } catch (err) {
+    if (!(err instanceof EncoderFailedError)) {
+      throw err;
+    }
+    stop();
+
+    // A codec with no software encoder here (HEVC in Chrome) hands the render on.
+    const inSoftware = await canEncodeVideo(codec, {
+      width: settings.width,
+      height: settings.height,
+      frameRate: settings.fps,
+      quality: new Quality({ bitrate: bitrateFor(settings) }),
+      hardwareAcceleration: "prefer-software",
+    });
+    if (!inSoftware) {
+      throw err;
+    }
+    console.warn("[cut] the video encoder failed; the export starts again in software", err.cause);
+  }
+  return encodeDelivery(job, "prefer-software");
+}
+
+/** The names a WebCodecs encoder fails under mid-stream: EncodingError in the
+ * spec, OperationError in Chrome. A full disk and a cancel have their own. */
+const ENCODER_FAILURES = new Set(["EncodingError", "OperationError"]);
+
+/** The encoder gave out while the file was being written; `cause` is what it
+ * threw. */
+class EncoderFailedError extends Error {
+  override name = "EncoderFailedError";
+}
+
+/** What an encode step threw, marked when it was the encoder that failed. */
+function encodeFailure(err: unknown): unknown {
+  return err instanceof DOMException && ENCODER_FAILURES.has(err.name)
+    ? new EncoderFailedError("The video encoder failed.", { cause: err })
+    : err;
+}
+
+/** A render past its audio mix: everything the picture's pass needs. */
+interface EncodeJob {
+  doc: ExportDoc;
+  settings: ExportSettings;
+  opts: RenderOptions;
+  /** Throws once the export is canceled. */
+  stop: () => void;
+  codec: VideoCodec;
+  from: number;
+  span: number;
+  mix: AudioBuffer | null;
+  audioMs: number;
+}
+
+/**
+ * Draw and encode the job's frames into a scratch file, from the first one.
+ *
+ * A hardware encoder can pass the support check and still give out partway: a
+ * driver fault, a graphics process that restarted. Frames from two encoders
+ * can't share a track, so the caller runs this again on the software encoder.
+ */
+async function encodeDelivery(
+  job: EncodeJob,
+  hardwareAcceleration: "no-preference" | "prefer-software"
+): Promise<RenderedExport> {
+  const { doc, settings, stop, codec, from, span, mix } = job;
+  const { resolve, onProgress, onTiming } = job.opts;
+
+  // Stage clocks for the timing report.
+  const timing: RenderTiming = { frames: 0, spanSec: span, audioMs: job.audioMs, prepareMs: 0, drawMs: 0, decodeMs: 0, encodeMs: 0, finalizeMs: 0 };
 
   const canvas = createRasterCanvas(settings.width, settings.height);
   // Elements shorter than an output frame widen onto the one they hold.
@@ -1342,6 +1412,7 @@ export async function renderProjectToMp4(
       codec,
       quality: new Quality({ bitrate: bitrateFor(settings) }),
       keyFrameInterval: KEYFRAME_INTERVAL_S,
+      hardwareAcceleration,
     });
     // Reserving the index space needs a packet ceiling per track. The video's
     // is exact — one packet per frame; the audio's is the mix's sample count
@@ -1389,7 +1460,11 @@ export async function renderProjectToMp4(
       await painter.drawAt(exportFrameAt(from, i, settings.fps));
       const drawn = performance.now();
 
-      await video.add(t, frameDur);
+      try {
+        await video.add(t, frameDur);
+      } catch (err) {
+        throw encodeFailure(err);
+      }
       timing.drawMs += drawn - drawStart;
       timing.encodeMs += performance.now() - drawn;
       if (i % 15 === 0) {
@@ -1404,7 +1479,11 @@ export async function renderProjectToMp4(
     // Finalize fills in the reserved index and closes the scratch file, so the
     // handle reads back the finished MP4.
     const finalizeStart = performance.now();
-    await output.finalize();
+    try {
+      await output.finalize();
+    } catch (err) {
+      throw encodeFailure(err);
+    }
     timing.finalizeMs = performance.now() - finalizeStart;
     timing.frames = frames;
     onTiming?.({

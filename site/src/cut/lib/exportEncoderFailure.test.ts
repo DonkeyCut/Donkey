@@ -1,0 +1,146 @@
+import { beforeAll, beforeEach, expect, test } from "bun:test";
+import { CustomVideoEncoder, EncodedPacket, registerEncoder, type VideoCodec, type VideoSample } from "mediabunny";
+import { EXPORT_PRESETS, presetSettings } from "./exportClient";
+import { renderProjectToMp4 } from "./exportRender";
+import { installSkiaRaster } from "./headless/skiaRaster";
+import type { ExportDoc } from "./renderSnapshot";
+import type { Overlay } from "./types";
+
+// A machine's hardware encoder that passes the support check and then gives
+// out mid-render, saying only "Encoding error.": the tab renders the file
+// again on the software encoder.
+
+const FPS = 30;
+const SECONDS = 1;
+const GOOD_FRAMES = 5;
+
+/** A Baseline avcC with one SPS and one PPS, enough for the muxer. */
+const AVCC = new Uint8Array([1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 2, 0x68, 0xce]);
+
+/** What this test's machine does: which failure its hardware encoder dies
+ * with, and whether it has a software one. */
+const machine = { failure: null as Error | null, software: true };
+/** The acceleration each encoder was opened with, in order. */
+let opened: string[] = [];
+
+class MachineEncoder extends CustomVideoEncoder {
+  private frames = 0;
+
+  static override supports(codec: VideoCodec, config: VideoEncoderConfig): boolean {
+    return codec === "avc" && (machine.software || config.hardwareAcceleration !== "prefer-software");
+  }
+
+  init(): void {
+    opened.push(this.config.hardwareAcceleration ?? "no-preference");
+  }
+
+  encode(sample: VideoSample): void {
+    const software = this.config.hardwareAcceleration === "prefer-software";
+    if (!software && machine.failure && this.frames >= GOOD_FRAMES) {
+      throw machine.failure;
+    }
+
+    const type = this.frames++ === 0 ? "key" : "delta";
+    const { width, height, codec } = this.config;
+    this.onPacket(
+      new EncodedPacket(new Uint8Array([0, 0, 0, 1, type === "key" ? 0x65 : 0x41]), type, sample.timestamp, sample.duration),
+      { decoderConfig: { codec, codedWidth: width, codedHeight: height, description: AVCC } }
+    );
+  }
+
+  flush(): void {}
+  close(): void {}
+}
+
+/** Scratch storage in memory: the names it holds right now. */
+const scratch = new Set<string>();
+const scratchDir = {
+  getDirectoryHandle: async () => scratchDir,
+  removeEntry: async (name: string) => void scratch.delete(name),
+  getFileHandle: async (name: string) => {
+    scratch.add(name);
+    let size = 0;
+    return {
+      createWritable: async () =>
+        new WritableStream({
+          write: (chunk: { data: Uint8Array; position: number }) => {
+            size = Math.max(size, chunk.position + chunk.data.byteLength);
+          },
+        }),
+      getFile: async () => new File([new Uint8Array(size)], name),
+    };
+  },
+  async *[Symbol.asyncIterator]() {},
+};
+
+const title = { id: "t", kind: "text", text: "HELLO", start: 0, end: SECONDS, x: 0.5, y: 0.5, shadow: false } as Overlay;
+const doc: ExportDoc = {
+  aspect: "16:9",
+  assets: [],
+  clips: [],
+  audioClips: [],
+  overlays: [title],
+  subtitles: { cues: [], showOnVideo: false, showOnTimeline: false },
+};
+const settings = {
+  ...presetSettings(EXPORT_PRESETS.find((p) => p.id === "tiktok")!, "16:9"),
+  width: 320,
+  height: 180,
+  fps: FPS,
+};
+
+const render = (size: { width: number; height: number } = settings) => {
+  let frames = 0;
+  return renderProjectToMp4(doc, { ...settings, ...size }, { resolve: (a) => a.url, onTiming: (t) => (frames = t.frames) })
+    .then(({ file }) => ({ file, frames }));
+};
+
+beforeAll(async () => {
+  expect(await installSkiaRaster()).toBe(true);
+  Object.defineProperty(navigator, "storage", { configurable: true, value: { getDirectory: async () => scratchDir } });
+  // The cut is silent, so the mix opens a context and renders nothing in it.
+  (globalThis as Record<string, unknown>).OfflineAudioContext ??= class {};
+  registerEncoder(MachineEncoder);
+});
+
+beforeEach(() => {
+  machine.failure = null;
+  machine.software = true;
+  opened = [];
+  scratch.clear();
+});
+
+test("a hardware encoder that gives out hands the render to the software one", async () => {
+  machine.failure = new DOMException("Encoding error.", "OperationError");
+
+  const { file, frames } = await render();
+
+  expect(opened).toEqual(["no-preference", "prefer-software"]);
+  expect(frames).toBe(FPS * SECONDS);
+  expect(file.size).toBeGreaterThan(0);
+  // The abandoned half file is gone; only the finished one is left.
+  expect([...scratch]).toEqual([file.name]);
+});
+
+test("an encoder that holds renders once", async () => {
+  await render();
+
+  expect(opened).toEqual(["no-preference"]);
+});
+
+test("a browser with no software encoder reports the hardware's failure", async () => {
+  machine.failure = new DOMException("Encoding error.", "OperationError");
+  machine.software = false;
+
+  // mediabunny keeps its support answers, so this asks about a size of its own.
+  await expect(render({ width: 640, height: 360 })).rejects.toMatchObject({ cause: machine.failure });
+  expect(opened).toEqual(["no-preference"]);
+  expect(scratch.size).toBe(0);
+});
+
+test("a failure that is not the encoder's ends the render", async () => {
+  machine.failure = new DOMException("The disk is full.", "QuotaExceededError");
+
+  await expect(render()).rejects.toBe(machine.failure);
+  expect(opened).toEqual(["no-preference"]);
+});
