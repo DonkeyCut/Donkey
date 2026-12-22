@@ -87,7 +87,8 @@ export async function renderSubjectMask(
   const even = (n: number) => 2 * Math.round((n * scale) / 2);
   const W = even(frame.w);
   const H = even(frame.h);
-  const codec = await getFirstEncodableVideoCodec(WORKING_VIDEO_CODECS, { width: W, height: H });
+  const quality = new Quality({ bitrate: 1_000_000 });
+  const codec = await getFirstEncodableVideoCodec(WORKING_VIDEO_CODECS, { width: W, height: H, frameRate: MASK_FPS, quality });
   if (!codec) return null;
 
   // A small compositor: the video layers only, at mask resolution.
@@ -134,7 +135,7 @@ export async function renderSubjectMask(
   comp.cardMatteProvider = (clip) => mattes.get(cardMatteKey(clip.id))?.get() ?? null;
 
   const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
-  const video = new CanvasSource(mask, { codec, quality: new Quality({ bitrate: 1_000_000 }) });
+  const video = new CanvasSource(mask, { codec, quality });
   const frames = Math.max(1, Math.ceil((to - from) * MASK_FPS));
   output.addVideoTrack(video, { frameRate: MASK_FPS, maximumPacketCount: frames + 8 });
 

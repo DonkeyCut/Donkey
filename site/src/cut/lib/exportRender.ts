@@ -21,7 +21,6 @@ import {
   canEncodeAudio,
   canEncodeVideo,
   getFirstEncodableAudioCodec,
-  getFirstEncodableVideoCodec,
   MovOutputFormat,
   Mp4OutputFormat,
   Output,
@@ -233,6 +232,33 @@ async function encodableAudio(
  * the engine and the dialog's estimate read too. */
 export function bitrateFor(settings: ExportSettings): number {
   return videoBitrateFor(settings);
+}
+
+/**
+ * The video codec this browser can encode for the settings, or null to hand
+ * the render on.
+ *
+ * It asks about the config the render opens its encoder with, frame rate and
+ * bitrate included: an encoder that carries 1080p HEVC at 30 fps can refuse it
+ * at 60, and a question that names no rate gets a yes.
+ */
+async function encodableVideo(
+  settings: ExportSettings,
+  hardwareAcceleration: "no-preference" | "prefer-software"
+): Promise<VideoCodec | null> {
+  const codec = deliveryVideoCodec(settings);
+  if (!codec) {
+    return null;
+  }
+
+  const encodes = await canEncodeVideo(codec, {
+    width: settings.width,
+    height: settings.height,
+    frameRate: settings.fps,
+    quality: new Quality({ bitrate: bitrateFor(settings) }),
+    hardwareAcceleration,
+  });
+  return encodes ? codec : null;
 }
 
 /** The stretch `[from, to]` of a rendered mix as a buffer of its own. */
@@ -1262,14 +1288,10 @@ export async function renderProjectToMp4(
     throw new UserError("export_range_empty", "The export range is empty.");
   }
 
-  const wanted = deliveryVideoCodec(settings);
-  if (!wanted) {
+  if (!deliveryVideoCodec(settings)) {
     throw new UserError("browser_prores_unsupported", "This browser can't encode ProRes.");
   }
-  const codec = await getFirstEncodableVideoCodec([wanted], {
-    width: settings.width,
-    height: settings.height,
-  });
+  const codec = await encodableVideo(settings, "no-preference");
   if (!codec) {
     const name = settings.codec === "hevc" ? "HEVC" : "H.264";
     throw new UserError(
@@ -1317,14 +1339,7 @@ export async function renderProjectToMp4(
     stop();
 
     // A codec with no software encoder here (HEVC in Chrome) hands the render on.
-    const inSoftware = await canEncodeVideo(codec, {
-      width: settings.width,
-      height: settings.height,
-      frameRate: settings.fps,
-      quality: new Quality({ bitrate: bitrateFor(settings) }),
-      hardwareAcceleration: "prefer-software",
-    });
-    if (!inSoftware) {
+    if (!(await encodableVideo(settings, "prefer-software"))) {
       throw err;
     }
     console.warn("[cut] the video encoder failed; the export starts again in software", err.cause);
@@ -2224,10 +2239,10 @@ export async function renderProjectFrame(
  * Whether this browser can render the export at all. Two facts decide it,
  * both about the browser: it has to offer scratch storage, because the render
  * writes its file to origin-private disk, and WebCodecs has to offer a video
- * encoder at these dimensions. A cut of any length renders in the tab — the
- * pipeline streams to disk, so duration costs time, and the answer here has
- * to be known up front because a cloud project whose browser can't carry the
- * render quietly renders on the worker instead.
+ * encoder at these dimensions and this frame rate. A cut of any length renders
+ * in the tab — the pipeline streams to disk, so duration costs time, and the
+ * answer here has to be known up front because a cloud project whose browser
+ * can't carry the render quietly renders on the worker instead.
  */
 export async function canRenderInBrowser(
   doc: ExportDoc,
@@ -2262,13 +2277,7 @@ export async function canRenderInBrowser(
         return !!await prepareSourceRemux(inputs, trim, settings.codec); }
       finally { for (const input of inputs.values()) input.dispose(); }
     }
-    const wanted = deliveryVideoCodec(settings);
-    if (!wanted) return false;
-    const video = await getFirstEncodableVideoCodec([wanted], {
-      width: settings.width,
-      height: settings.height,
-    });
-    if (!video) return false;
+    if (!(await encodableVideo(settings, "no-preference"))) return false;
     // A cut with sound needs the audio half of the file too; a browser with
     // no AAC encoder would otherwise render the whole thing and fail at the
     // muxer, or hand back a video whose sound went missing.

@@ -40,9 +40,12 @@ export async function openCanvasVideo(opts: {
   /** The frame loop reads pixels back off the canvas. */
   readback?: boolean;
 }): Promise<CanvasVideoEncoder> {
+  const quality = new Quality({ bitrate: opts.bitrate });
   const codec = await getFirstEncodableVideoCodec(WORKING_VIDEO_CODECS, {
     width: opts.width,
     height: opts.height,
+    frameRate: opts.fps,
+    quality,
   });
   if (!codec) throw new UserError("video_encoder_unavailable", "No video encoder is available.");
   const canvas = createRasterCanvas(opts.width, opts.height);
@@ -55,7 +58,7 @@ export async function openCanvasVideo(opts: {
   const output = new Output({ format: new Mp4OutputFormat(), target });
   const source = new CanvasSource(canvas as HTMLCanvasElement, {
     codec,
-    quality: new Quality({ bitrate: opts.bitrate }),
+    quality,
   });
   output.addVideoTrack(source, {
     frameRate: opts.fps,

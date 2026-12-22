@@ -1,14 +1,15 @@
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { CustomVideoEncoder, EncodedPacket, registerEncoder, type VideoCodec, type VideoSample } from "mediabunny";
 import { EXPORT_PRESETS, presetSettings } from "./exportClient";
-import { renderProjectToMp4 } from "./exportRender";
+import { canRenderInBrowser, renderProjectToMp4 } from "./exportRender";
 import { installSkiaRaster } from "./headless/skiaRaster";
 import type { ExportDoc } from "./renderSnapshot";
 import type { Overlay } from "./types";
 
 // A machine's hardware encoder that passes the support check and then gives
 // out mid-render, saying only "Encoding error.": the tab renders the file
-// again on the software encoder.
+// again on the software encoder. An encoder whose top frame rate is below the
+// export's never opens, and the support check says so up front.
 
 const FPS = 30;
 const SECONDS = 1;
@@ -18,8 +19,8 @@ const GOOD_FRAMES = 5;
 const AVCC = new Uint8Array([1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 2, 0x68, 0xce]);
 
 /** What this test's machine does: which failure its hardware encoder dies
- * with, and whether it has a software one. */
-const machine = { failure: null as Error | null, software: true };
+ * with, whether it has a software one, and the fastest rate its encoders take. */
+const machine = { failure: null as Error | null, software: true, maxFps: Infinity };
 /** The acceleration each encoder was opened with, in order. */
 let opened: string[] = [];
 
@@ -27,7 +28,12 @@ class MachineEncoder extends CustomVideoEncoder {
   private frames = 0;
 
   static override supports(codec: VideoCodec, config: VideoEncoderConfig): boolean {
-    return codec === "avc" && (machine.software || config.hardwareAcceleration !== "prefer-software");
+    // Like Chrome, a config that names no frame rate is never refused for one.
+    return (
+      codec === "avc" &&
+      (config.framerate ?? 0) <= machine.maxFps &&
+      (machine.software || config.hardwareAcceleration !== "prefer-software")
+    );
   }
 
   init(): void {
@@ -100,12 +106,17 @@ beforeAll(async () => {
   Object.defineProperty(navigator, "storage", { configurable: true, value: { getDirectory: async () => scratchDir } });
   // The cut is silent, so the mix opens a context and renders nothing in it.
   (globalThis as Record<string, unknown>).OfflineAudioContext ??= class {};
+  // The renderability probe asks for scratch files the page can write.
+  (globalThis as Record<string, unknown>).FileSystemFileHandle ??= class {
+    createWritable() {}
+  };
   registerEncoder(MachineEncoder);
 });
 
 beforeEach(() => {
   machine.failure = null;
   machine.software = true;
+  machine.maxFps = Infinity;
   opened = [];
   scratch.clear();
 });
@@ -143,4 +154,18 @@ test("a failure that is not the encoder's ends the render", async () => {
 
   await expect(render()).rejects.toBe(machine.failure);
   expect(opened).toEqual(["no-preference"]);
+});
+
+test("an export faster than the encoder's top rate is refused before it renders", async () => {
+  machine.maxFps = FPS;
+  // A size of its own, for the same reason as above.
+  const size = { width: 480, height: 270 };
+  const fast = { ...settings, ...size, fps: FPS * 2 };
+
+  expect(await canRenderInBrowser(doc, { ...settings, ...size }, "sdr")).toBe(true);
+  expect(await canRenderInBrowser(doc, fast, "sdr")).toBe(false);
+  await expect(renderProjectToMp4(doc, fast, { resolve: (a) => a.url })).rejects.toMatchObject({
+    code: "browser_codec_unsupported",
+  });
+  expect(opened).toEqual([]);
 });
