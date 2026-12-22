@@ -53,7 +53,7 @@ import {
 } from "./backend/browser/opfs";
 import { CUT_MEDIA_ORIGIN } from "./hosts";
 import { allowance, holdMemory } from "./memoryBudget";
-import { throttleWait } from "./network";
+import { fetchDropped, throttleWait } from "./network";
 import { observeOperationResponse } from "./operationFailure";
 
 export const CHUNK_SIZE = 2 * 1024 * 1024;
@@ -68,6 +68,10 @@ const ESTIMATE_TTL_MS = 15_000;
  * the whole-file cache holds (mediaSync.ts). */
 const QUOTA_MARGIN = 512 * 1024 * 1024;
 const FETCH_ATTEMPTS = 3;
+/** The pause before a dropped read is tried again; each one after is three
+ * times longer. */
+const RETRY_DELAY_MS = 400;
+const RETRY_BACKOFF = 3;
 /** After the store refuses a write, wait this long before asking again. A
  * refusal is a moment's verdict: an eviction elsewhere can free hundreds of
  * megabytes seconds later, and an object that latched off would never notice. */
@@ -358,24 +362,33 @@ async function doOpen(id: ChunkIdentity, url: string): Promise<ObjState> {
   // No usable meta: whatever is in there answers for bytes we can't vouch
   // for. Start clean.
   if (dir) await wipe(dir);
-  const res = await fetchRange(url, 0, CHUNK_SIZE - 1);
+  const probe0 = await readBody(
+    () => fetchRange(url, 0, CHUNK_SIZE - 1),
+    (res) => readProbe(state, res)
+  );
+  state.probe0 = probe0;
+  void persistChunk(state, 0, probe0);
+  void commitMeta(state);
+  return state;
+}
+
+/** Take the object's size and its first chunk from the answer to an open. */
+async function readProbe(state: ObjState, res: Response): Promise<Uint8Array> {
   if (res.status === 206) {
     const total = /\/(\d+)\s*$/.exec(res.headers.get("content-range") ?? "")?.[1];
     if (!total) throw new Error("Cloud media answered a range with no total size.");
     state.size = Number(total);
-    state.probe0 = await collect(res, 0, Math.min(CHUNK_SIZE, state.size) - 1, false);
-  } else if (res.ok) {
-    // The range was ignored. Content-Length is the whole file; take chunk 0
-    // off the front and drop the rest rather than buffering a 6GB body.
-    state.size = Number(res.headers.get("content-length") ?? 0);
-    if (!state.size) throw new Error("Cloud media answered with no length.");
-    state.probe0 = await collect(res, 0, Math.min(CHUNK_SIZE, state.size) - 1, true);
-  } else {
+    return collect(res, 0, Math.min(CHUNK_SIZE, state.size) - 1, false);
+  }
+  if (!res.ok) {
     throw new CloudMediaError(res.status);
   }
-  void persistChunk(state, 0, state.probe0);
-  void commitMeta(state);
-  return state;
+
+  // The range was ignored. Content-Length is the whole file; take chunk 0
+  // off the front and drop the rest rather than buffering a 6GB body.
+  state.size = Number(res.headers.get("content-length") ?? 0);
+  if (!state.size) throw new Error("Cloud media answered with no length.");
+  return collect(res, 0, Math.min(CHUNK_SIZE, state.size) - 1, true);
 }
 
 /** A cloud media read the server refused, with the status it answered. */
@@ -527,7 +540,7 @@ async function fetchRange(
   endInclusive: number,
   signal?: AbortSignal
 ): Promise<Response> {
-  let delay = 400;
+  let delay = RETRY_DELAY_MS;
   for (let attempt = 1; ; attempt++) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     let wait = delay;
@@ -548,7 +561,35 @@ async function fetchRange(
       if (signal?.aborted || attempt >= FETCH_ATTEMPTS) throw err;
     }
     await sleep(wait, signal ?? new AbortController().signal);
-    delay *= 3;
+    delay *= RETRY_BACKOFF;
+  }
+}
+
+/**
+ * Request a body and read it, both again when the connection drops partway
+ * through the body.
+ *
+ * `fetchRange` retries a request that got no answer. A connection cut after
+ * the answer began rejects the body's read instead (Chrome's "network
+ * error"), and one of those would otherwise end a render minutes in.
+ */
+async function readBody<T>(
+  request: () => Promise<Response>,
+  read: (res: Response) => Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
+  let delay = RETRY_DELAY_MS;
+  for (let attempt = 1; ; attempt++) {
+    const res = await request();
+    try {
+      return await read(res);
+    } catch (err) {
+      if (signal?.aborted || attempt >= FETCH_ATTEMPTS || !fetchDropped(err)) {
+        throw err;
+      }
+    }
+    await sleep(delay, signal ?? new AbortController().signal);
+    delay *= RETRY_BACKOFF;
   }
 }
 
@@ -677,16 +718,25 @@ function startRun(state: ObjState, first: number, last: number): Promise<Uint8Ar
   }
   void (async () => {
     try {
-      const startB = first * CHUNK_SIZE;
+      const { signal } = state.ac;
       const endB = Math.min(state.size, (last + 1) * CHUNK_SIZE) - 1;
-      const res = await fetchRange(state.url, startB, endB, state.ac.signal);
-      if (!res.ok) throw new CloudMediaError(res.status);
-      // Each chunk is its own array, so holding one can't pin the whole run,
-      // and it settles the moment its own bytes are here.
-      await streamRun(res, startB, endB, res.status !== 206, (i, bytes) => {
-        settles[i - first].resolve(bytes);
-        void persistChunk(state, i, bytes);
-      });
+      // Where the run stands: a dropped body is asked for again from the first
+      // chunk that has not landed.
+      let startB = first * CHUNK_SIZE;
+      await readBody(
+        () => fetchRange(state.url, startB, endB, signal),
+        async (res) => {
+          if (!res.ok) throw new CloudMediaError(res.status);
+          // Each chunk is its own array, so holding one can't pin the whole run,
+          // and it settles the moment its own bytes are here.
+          await streamRun(res, startB, endB, res.status !== 206, (i, bytes) => {
+            startB = (i + 1) * CHUNK_SIZE;
+            settles[i - first].resolve(bytes);
+            void persistChunk(state, i, bytes);
+          });
+        },
+        signal
+      );
     } catch (err) {
       // A chunk already handed over ignores this; the rest of the run fails.
       for (const s of settles) s.reject(err);
