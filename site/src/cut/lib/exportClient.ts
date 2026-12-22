@@ -4,7 +4,7 @@ import { captureRenderSnapshot, renderDoc, type ExportDoc, type RenderSnapshot }
 import { sourceExportPlan, sourceSequence } from "@/cut/lib/sourceExportPlan";
 import { DELIVERY_DEFAULTS, EXPORT_PRESETS, EXPORT_RESOLUTIONS } from "./exportPresets";
 import { operationFailure, type OperationFailure } from "./operationFailure";
-import { UserError, errorFromBody, type UserErrorParams } from "./userError";
+import { UserError, errorFromBody, failureCode, failureText, type UserErrorParams } from "./userError";
 import { projectOperation } from "./projectOperation";
 
 import { apiFetch, apiJson, getBackend, type CutBackend } from "./backend";
@@ -1597,9 +1597,9 @@ export async function buildExportPayload(
 }
 
 /**
- * A cloud gate said no — the account is signed out, over its storage, or at
- * its render cap. The worker would say the same, so the export ends here with
- * the gate's own words.
+ * A gate said no — the account is signed out, over its storage, or at its
+ * render cap, or the project is deleted. The worker would say the same, so the
+ * export ends here with the gate's own words.
  */
 export class ExportRefusedError extends UserError {
   constructor(code: string, message: string, params: UserErrorParams = {}, readonly failure?: OperationFailure) {
@@ -1613,6 +1613,13 @@ const saveFailed = () => new UserError("export_save_failed", "Could not save the
 /** Concurrent PUTs a cloud export's inputs go up on. */
 const UPLOAD_LANES = 4;
 
+/** The refusal in a reply that no longer finds the project, e.g. one deleted
+ * in another tab while this one still had it open; null for any other. */
+function missingProject(body: unknown): ExportRefusedError | null {
+  const failure = failureCode(body);
+  return failure?.code === "project_not_found" ? new ExportRefusedError(failure.code, failureText(body)) : null;
+}
+
 function cloudRefusal(res: Response, body: { error?: string; bytes?: number; quotaBytes?: number } | null | undefined): ExportRefusedError | null {
   if (res.ok) return null;
   const failure = operationFailure(res.status, body);
@@ -1620,7 +1627,7 @@ function cloudRefusal(res: Response, body: { error?: string; bytes?: number; quo
     return new ExportRefusedError(failure.code, failure.message, {}, failure);
   }
   if (res.status !== 429 && res.status !== 413) {
-    return null;
+    return missingProject(body);
   }
 
   // The gate's own words keep their code; uncoded words read as they came.
@@ -1829,13 +1836,16 @@ async function assertEngineCarries(
 /** Build the cut and hand it to the engine, returning the new job id. Progress,
  * cancel, download, and the finished-file actions are all driven from the
  * engine's job feed by the exports dock — this only kicks the render off, so it
- * returns the moment the job is queued and never blocks on the encode. */
+ * returns the moment the job is queued and never blocks on the encode.
+ * `openedOn` is the project's own backend, captured when the export started:
+ * by the time a failed tab render lands here, another project may be open. */
 export async function createExportJob(
   projectId: string,
   doc: ExportDoc,
-  settings: ExportSettings
+  settings: ExportSettings,
+  openedOn: CutBackend
 ): Promise<string> {
-  const backend = projectOperation(projectId).backend;
+  const backend = projectOperation(projectId, openedOn).backend;
   const outName = exportOutName(settings);
   if (backend.kind === "local") await assertEngineCarries(settings, doc, "engine");
   const payload = await buildExportPayload(projectId, doc, settings, "export");
@@ -1876,9 +1886,11 @@ export async function runBrowserExport(
     onClaimed?: (jobId: string) => void;
     /** The tab render's stage times, for the finish report. */
     onTiming?: (timing: RenderTiming) => void;
-  } = {}
+  },
+  /** The project's own backend, captured when the export started. */
+  openedOn: CutBackend
 ): Promise<string> {
-  const backend = projectOperation(projectId).backend;
+  const backend = projectOperation(projectId, openedOn).backend;
   if (backend.kind === "browser") return runStoreExport(projectId, doc, settings, opts);
   if (backend.kind === "local") return runEngineExport(projectId, doc, settings, opts, backend);
 
@@ -2022,7 +2034,7 @@ async function runEngineExport(
   });
   const claimed = await apiJson<{ id?: string; outName?: string }>(claim);
   if (!claim.ok || !claimed.id) {
-    throw errorFromBody(claimed, startFailed());
+    throw missingProject(claimed) ?? errorFromBody(claimed, startFailed());
   }
   const jobId = claimed.id;
   opts.onClaimed?.(jobId);

@@ -276,13 +276,13 @@ export const useExports = create<ExportsState>((set, get) => ({
           r.id === localId ? { ...r, status: "preparing" as const, progress: undefined, abort: undefined } : r
         ),
       }));
-      tabOpts.onClaimed(await createExportJob(projectId, doc, settings));
+      tabOpts.onClaimed(await createExportJob(projectId, doc, settings, backend));
       queued = true;
     };
     try {
       if (inBrowser) {
         try {
-          await runBrowserExport(projectId, doc, settings, tabOpts);
+          await runBrowserExport(projectId, doc, settings, tabOpts, backend);
         } catch (err) {
           // The probe said yes and the browser then failed anyway — an encoder
           // that refuses mid-stream, scratch storage that gives out. The

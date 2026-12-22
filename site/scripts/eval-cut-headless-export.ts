@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runAiTool } from "../src/cut/lib/aiTools";
+import { getBackend } from "../src/cut/lib/backend";
 import { createExportJob, EXPORT_PRESETS, pollExport, presetSettings, type ExportDoc } from "../src/cut/lib/exportClient";
 import { bindHeadlessSession, type HeadlessSession } from "../src/cut/lib/headless/bind";
 import { openCloudProject, pushCloudProject } from "../src/cut/lib/headless/docSession";
@@ -77,7 +78,7 @@ try {
     subtitles: doc.subtitles,
   };
   const settings = presetSettings(EXPORT_PRESETS[2], doc.aspect);
-  const jobId = await createExportJob(projectId, exportDoc, settings);
+  const jobId = await createExportJob(projectId, exportDoc, settings, getBackend());
   console.log(`queued export ${jobId} — waiting on the worker`);
 
   let lastLogged = -1;

@@ -1,11 +1,14 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import * as api from "@/cut/lib/api";
 import * as backend from "@/cut/lib/backend";
 import * as exportClient from "@/cut/lib/exportClient";
 import * as exportRender from "@/cut/lib/exportRender";
 import { EXPORT_PRESETS } from "@/cut/lib/exportPresets";
 import { exportBackend, exportCancelable, useExports, type ExportJob, type LocalRow } from "@/cut/lib/exportStore";
+import type { ExportDoc } from "@/cut/lib/renderSnapshot";
 import { bindFailureSink } from "@/cut/lib/report";
 import { useEditor } from "@/cut/lib/store";
+import type { MediaAsset, VideoClip } from "@/cut/lib/types";
 import { UserError } from "@/cut/lib/userError";
 import posthog from "posthog-js";
 
@@ -235,3 +238,71 @@ test("a finished tab render reports its wait and its stage times", async () => {
   expect(typeof finished?.cores).toBe("number");
   expect(typeof finished?.hwEncoder).toBe("boolean");
 });
+
+// One plain clip: a cut whose render needs no overlay uploads.
+const oneClip: ExportDoc = {
+  aspect: "16:9",
+  assets: [{
+    id: "v", fileName: "v.mp4", name: "V", type: "video", duration: 2, width: 1280, height: 720, url: "",
+    color: { matrix: "bt709", fullRange: false, bitDepth: 8, detected: "rec709" },
+  } as MediaAsset],
+  clips: [{ id: "c", assetId: "v", track: 0, start: 0, in: 0, out: 1, muted: true } as VideoClip],
+  audioClips: [],
+  overlays: [],
+  subtitles: { cues: [], showOnVideo: false, showOnTimeline: false } as ExportDoc["subtitles"],
+};
+
+test("a tab render that fails after another project opened goes to its own project's worker", async () => {
+  const probe = spyOn(exportRender, "canRenderInBrowser").mockResolvedValue(true);
+  const render = spyOn(exportClient, "runBrowserExport").mockImplementation(async () => {
+    // The person opened a project stored in this browser while this one rendered.
+    backend.bindCutMode("browser");
+    throw new Error("Encoder gave up.");
+  });
+  const posted: string[] = [];
+  const fetcher = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") posted.push(url);
+    return Response.json({ id: "queued" });
+  }) as typeof fetch);
+  restores.push(
+    () => probe.mockRestore(), () => render.mockRestore(), () => fetcher.mockRestore(), () => backend.releaseCutMode(),
+  );
+  const reports = sinkReports();
+  const events = captured();
+  feed([{ id: "queued", projectId: "project", residency: "cloud", status: "queued", progress: 0 }]);
+
+  backend.bindCutMode("cloud");
+  await useExports.getState().start("project", oneClip, { width: 1280, height: 720, ...EXPORT_PRESETS[0].settings });
+  expect(posted).toEqual(["/api/cut-cloud/export"]);
+  expect(events.finished()).toMatchObject({ result: "queued", residency: "cloud" });
+  expect(reports.map((r) => r.message)).toEqual(["[cut] the tab's export failed; the worker renders it instead"]);
+  expect(useExports.getState().local).toEqual([]);
+});
+
+for (const residency of ["local", "cloud"] as const) {
+  for (const inBrowser of [true, false]) {
+    test(`${residency}: a deleted project ends the export with that answer (${inBrowser ? "tab" : "machine"} render)`, async () => {
+      const asked: string[] = [];
+      const mode = spyOn(backend, "getBackend").mockReturnValue({
+        ...exportBackend(residency),
+        fetch: async (path: string) => {
+          asked.push(path);
+          return Response.json({ error: "Project not found.", code: "project_not_found", params: {} }, { status: 400 });
+        },
+      });
+      const probe = spyOn(exportRender, "canRenderInBrowser").mockResolvedValue(inBrowser);
+      const features = spyOn(api, "engineFeatures").mockResolvedValue(new Set(["color.v2", "export.name"]) as never);
+      restores.push(() => mode.mockRestore(), () => probe.mockRestore(), () => features.mockRestore());
+      const reports = sinkReports();
+      const events = captured();
+      feed();
+
+      await useExports.getState().start("project", oneClip, { width: 1280, height: 720, ...EXPORT_PRESETS[0].settings });
+      // One ask: every renderer behind the project would answer the same.
+      expect(asked.length).toBe(1);
+      expect(reports).toEqual([]);
+      expect(events.finished()).toMatchObject({ result: "failed", error: "project_not_found" });
+      expect(useExports.getState().local[0]).toMatchObject({ status: "error", errorCode: "project_not_found" });
+    });
+  }
+}
