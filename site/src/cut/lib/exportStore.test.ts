@@ -3,6 +3,7 @@ import * as api from "@/cut/lib/api";
 import * as backend from "@/cut/lib/backend";
 import * as exportClient from "@/cut/lib/exportClient";
 import * as exportRender from "@/cut/lib/exportRender";
+import * as media from "@/cut/lib/media";
 import { EXPORT_PRESETS } from "@/cut/lib/exportPresets";
 import { exportBackend, exportCancelable, useExports, type ExportJob, type LocalRow } from "@/cut/lib/exportStore";
 import type { ExportDoc } from "@/cut/lib/renderSnapshot";
@@ -306,3 +307,55 @@ for (const residency of ["local", "cloud"] as const) {
     });
   }
 }
+
+test("a cloud tab render canceled from another dock ends there: no report, no worker render", async () => {
+  const asked: string[] = [];
+  const mode = spyOn(backend, "getBackend").mockReturnValue({
+    ...exportBackend("cloud"),
+    fetch: async (path: string) => {
+      asked.push(path);
+      if (path.endsWith("/presign")) {
+        return Response.json({ jobId: "claimed", url: "https://storage.test/put", outName: "export.mp4", type: "video/mp4" });
+      }
+      if (path.endsWith("/complete")) {
+        return Response.json({ error: "Export canceled.", code: "export_canceled", params: {} }, { status: 400 });
+      }
+      return Response.json({ ok: true });
+    },
+  });
+  const probe = spyOn(exportRender, "canRenderInBrowser").mockResolvedValue(true);
+  const render = spyOn(exportRender, "renderProjectToMp4").mockResolvedValue({
+    file: new File(["mp4"], "export.mp4"), discard: async () => {},
+  } as Awaited<ReturnType<typeof exportRender.renderProjectToMp4>>);
+  const upload = spyOn(media, "putSignedResending").mockResolvedValue(undefined);
+  restores.push(() => mode.mockRestore(), () => probe.mockRestore(), () => render.mockRestore(), () => upload.mockRestore());
+  const reports = sinkReports();
+  const events = captured();
+  feed();
+
+  await useExports.getState().start("project", oneClip, { width: 1280, height: 720, ...EXPORT_PRESETS[0].settings });
+  expect(asked).toContain("/api/cut/export/client/complete");
+  expect(asked).not.toContain("/api/cut/export");
+  expect(reports).toEqual([]);
+  expect(events.finished()).toMatchObject({ result: "cancelled", renderer: "tab" });
+  expect(useExports.getState().local).toEqual([]);
+  expect(useExports.getState().rendering).toEqual([]);
+});
+
+test("a borrowed worker render the person cancels leaves no row and no report", async () => {
+  const mode = spyOn(backend, "getBackend").mockReturnValue(exportBackend("browser"));
+  const probe = spyOn(exportRender, "canRenderInBrowser").mockResolvedValue(false);
+  const borrowed = spyOn(exportClient, "runBrowserExportInCloud").mockImplementation(async () => {
+    // The status poll words a stop with its catalog code.
+    throw new UserError("export_canceled", "Export canceled.");
+  });
+  restores.push(() => mode.mockRestore(), () => probe.mockRestore(), () => borrowed.mockRestore());
+  const reports = sinkReports();
+  const events = captured();
+  feed();
+
+  await useExports.getState().start("project", oneClip, { width: 1280, height: 720, ...EXPORT_PRESETS[0].settings });
+  expect(reports).toEqual([]);
+  expect(events.finished()).toMatchObject({ result: "cancelled", renderer: "machine" });
+  expect(useExports.getState().local).toEqual([]);
+});

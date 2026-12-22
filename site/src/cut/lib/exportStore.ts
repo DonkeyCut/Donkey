@@ -9,7 +9,7 @@ import { browserBackend } from "./backend/browser";
 import { cloudBackend } from "./backend/cloud";
 import { localBackend } from "./backend/local";
 import { reportFailure } from "./report";
-import { errorFields, UserError, type UserErrorParams } from "./userError";
+import { errorFields, failureCode, UserError, type UserErrorParams } from "./userError";
 import {
   matchSourceSettings,
   cancelExportJob,
@@ -58,6 +58,16 @@ export interface ExportJob {
 }
 
 const EXPORT_CANCELED = new UserError("export_canceled", "Export canceled.");
+
+/** Whether an export ended because someone stopped it: this tab's own abort,
+ * or a backend answering that the job was canceled, e.g. from another tab's
+ * dock while this one rendered. */
+function exportStopped(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === "AbortError") {
+    return true;
+  }
+  return failureCode(err)?.code === EXPORT_CANCELED.code;
+}
 
 /** The backend a dock row lives on; per-row actions hit this, never the
  * globally bound mode. */
@@ -290,7 +300,7 @@ export const useExports = create<ExportsState>((set, get) => ({
           // it carry on, never an error for a render they could not have done
           // anything about. A stopped render is theirs, and a gate's refusal
           // is final: the worker sits behind the same gate.
-          if (err instanceof DOMException && err.name === "AbortError") throw err;
+          if (exportStopped(err)) throw err;
           if (err instanceof ExportRefusedError) throw err;
           // The dock shows only the worker's row; error tracking keeps the
           // reason the tab gave up, or no one could find it.
@@ -328,7 +338,7 @@ export const useExports = create<ExportsState>((set, get) => ({
       // A render the user stopped leaves no row at all — the dock already
       // showed it going, and an error card for their own cancel reads as a
       // failure.
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if (exportStopped(err)) {
         set((s) => ({ local: s.local.filter((r) => r.id !== localId) }));
         track("export_finished", { ...shape, renderer, result: "cancelled", ...elapsed(), ...(await device) });
         return;
