@@ -27,7 +27,7 @@ import { hasLocalCompute } from "./backend";
 import { freeName } from "./backend/browser/opfs";
 import type { CompatCover } from "./proxyNames";
 import { audioTrackOf, openMedia, probeMediaFile, videoTrackOf } from "./mediaRead";
-import { encoderLead } from "./encoderLead";
+import { audioEncoderOpens, encoderLead } from "./encoderLead";
 import { ensureProresDecoder } from "./proresDecoder";
 import { convertPlanes, isPlanarFormat, planesPassThrough, proxySize } from "./proxyPlanes";
 import { errorFromBody, UserError } from "./userError";
@@ -128,6 +128,9 @@ export async function encodeProxyInPage(
     if (!codec) return null;
     const audio = await audioTrackOf(input);
     if (audio && !(await canEncodeAudio("aac"))) return null;
+    if (audio && !(await audioEncoderOpens("aac", await audio.getSampleRate(), await audio.getNumberOfChannels()))) {
+      return null;
+    }
     const budget = proxyPacketBudget(
       (await video.computePacketStats()).packetCount,
       duration,

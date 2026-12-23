@@ -43,6 +43,22 @@ export function encoderLead(codec: AudioCodec, sampleRate: number, channels: num
   return lead;
 }
 
+/**
+ * Whether this browser's encoder opens. A support check is the browser's word
+ * for it, and some claim an AAC encoder that then refuses to open: Chrome's
+ * "Unsupported codec type.". Measuring the lead opens the encoder, so the
+ * refusal shows here, before a render or a conversion is built on it.
+ */
+export async function audioEncoderOpens(codec: AudioCodec, sampleRate: number, channels: number): Promise<boolean> {
+  try {
+    await encoderLead(codec, sampleRate, channels);
+    return true;
+  } catch (err) {
+    // Any other failure is the probe's own, and the encode reports it.
+    return !(err instanceof DOMException && err.name === "NotSupportedError");
+  }
+}
+
 async function measureLead(codec: AudioCodec, sampleRate: number, channels: number): Promise<number> {
   // One sample of click in silence, through the same encoder the export uses.
   const length = Math.round(PROBE_LENGTH_S * sampleRate);

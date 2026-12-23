@@ -1,15 +1,17 @@
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { CustomVideoEncoder, EncodedPacket, registerEncoder, type VideoCodec, type VideoSample } from "mediabunny";
+import { claimAudioEncoder } from "@/lib/testing/claimAudioEncoder";
 import { EXPORT_PRESETS, presetSettings } from "./exportClient";
 import { canRenderInBrowser, renderProjectToMp4 } from "./exportRender";
 import { installSkiaRaster } from "./headless/skiaRaster";
 import type { ExportDoc } from "./renderSnapshot";
-import type { Overlay } from "./types";
+import type { AudioClip, MediaAsset, Overlay } from "./types";
 
 // A machine's hardware encoder that passes the support check and then gives
 // out mid-render, saying only "Encoding error.": the tab renders the file
 // again on the software encoder. An encoder whose top frame rate is below the
-// export's never opens, and the support check says so up front.
+// export's never opens, and the support check says so up front. An AAC encoder
+// the browser claims and then refuses to open is found by opening it.
 
 const FPS = 30;
 const SECONDS = 1;
@@ -168,4 +170,26 @@ test("an export faster than the encoder's top rate is refused before it renders"
     code: "browser_codec_unsupported",
   });
   expect(opened).toEqual([]);
+});
+
+/** The same cut with a sound on it, so its file needs an AAC track. */
+const soundDoc: ExportDoc = {
+  ...doc,
+  assets: [{ id: "a", fileName: "a.wav", name: "A", type: "audio", duration: SECONDS, url: "" } as MediaAsset],
+  audioClips: [{ id: "s", assetId: "a", track: 0, start: 0, in: 0, out: SECONDS, volume: 1 } as AudioClip],
+};
+
+test("an AAC encoder the browser claims and refuses to open sends the export on before it renders", async () => {
+  claimAudioEncoder(new DOMException("Unsupported codec type.", "NotSupportedError"));
+
+  expect(await canRenderInBrowser(soundDoc, settings, "sdr")).toBe(false);
+  // The picture alone still renders here, and so does uncompressed sound.
+  expect(await canRenderInBrowser(doc, settings, "sdr")).toBe(true);
+  expect(await canRenderInBrowser(soundDoc, { ...settings, container: "mov", audioCodec: "pcm" }, "sdr")).toBe(true);
+});
+
+test("an AAC encoder that opens keeps the export in the tab", async () => {
+  claimAudioEncoder(null);
+
+  expect(await canRenderInBrowser(soundDoc, settings, "sdr")).toBe(true);
 });

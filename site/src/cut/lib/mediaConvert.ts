@@ -17,6 +17,7 @@ import { apiFetch as engineFetch } from "./api";
 import { getBackend, hasLocalCompute, type CutBackend } from "./backend";
 import { resolveRegisteredBlob } from "./backend/browser/registry";
 import { pollCloudJob } from "./cloudJob";
+import { audioEncoderOpens } from "./encoderLead";
 import { enrichAsset, uploadProjectMediaTo } from "./media";
 import { storedMediaUrl } from "./mediaSync";
 import {
@@ -337,6 +338,14 @@ async function convertInProcess(
       (track === video || track === audio) &&
       (reason === "undecodable_source_codec" || reason === "no_encodable_target_codec")
     )) throw new ConversionUnavailableError("This media needs hosted conversion.");
+    // The check above is the browser's word; an AAC encoder it claims can still refuse to open.
+    if (
+      audio &&
+      audio.codec !== "aac" &&
+      !(await audioEncoderOpens("aac", await audio.getSampleRate(), await audio.getNumberOfChannels()))
+    ) {
+      throw new ConversionUnavailableError("This media needs hosted conversion.");
+    }
     if (!conversion.isValid) throw new UserError("file_convert_failed", `Could not convert ${source.name}.`, { name: source.name });
     await conversion.execute();
     const buffer = output.target.buffer;

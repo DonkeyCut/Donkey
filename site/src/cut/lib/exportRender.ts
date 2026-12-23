@@ -33,7 +33,7 @@ import {
 import { drawBlock } from "./blockSource";
 import { audioFxSpans } from "./audioEffects";
 import { duckWindows, renderMix, type MixClip, type MixItem, type MixSpec } from "./audioMix";
-import { encoderLead } from "./encoderLead";
+import { audioEncoderOpens, encoderLead } from "./encoderLead";
 import { masterInPlace } from "./loudness";
 import { STEM_CHANNELS, STEM_RATE, wavBytes, wavChunks, writeStoredZip, type StemDef } from "./stems";
 import { spanSoundSpec, specSound } from "./soundSource";
@@ -225,7 +225,10 @@ async function encodableAudio(
   const bitrate = await aacRateFor(settings.audioBitrate ?? DEFAULT_AAC_RATE, (rate) =>
     canEncodeAudio("aac", { ...shape, bitrate: rate })
   );
-  return bitrate ? { codec, bitrate } : null;
+  if (!bitrate || !(await audioEncoderOpens(codec, shape.sampleRate, shape.numberOfChannels))) {
+    return null;
+  }
+  return { codec, bitrate };
 }
 
 /** The bitrate the choice asks for — the model in `exportDelivery`, which
