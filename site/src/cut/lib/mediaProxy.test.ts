@@ -218,6 +218,15 @@ describe("ensureProxy", () => {
     expect(useProxyJobs.getState().jobs.a).toEqual({ kind: "failed", error: "ffmpeg fell over" });
   });
 
+  test("a viewer of a shared project builds none: there is nowhere to put it", async () => {
+    const asset = prores("a");
+    useEditor.setState({ projectId: "p", readOnly: true, assets: [asset] });
+    const b = backend("shared", () => Response.json({ error: "Not found." }, { status: 404 }));
+    await ensureProxy("p", asset, b.api);
+    expect(b.calls).toEqual([]);
+    expect(useProxyJobs.getState().jobs.a).toBeUndefined();
+  });
+
   test("an asset still uploading, or one with a proxy, is left alone", async () => {
     features = new Set(["media.proxy"]);
     const b = backend("local", () => Response.json({}));

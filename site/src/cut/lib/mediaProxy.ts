@@ -164,6 +164,8 @@ export async function ensureProxy(
   // project is next opened.
   if (frameSinkIsCustom()) return;
   watchCovers();
+  // A shared project takes no files from the people viewing it.
+  if (backend.kind === "shared") return;
   if (asset.upload || asset.block) return;
   if (inFlight.has(asset.id)) {
     askAgain.add(asset.id);
