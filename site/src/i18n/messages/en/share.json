@@ -15,5 +15,11 @@
     "deniedAs": "You don't have access to this project as {email}. Ask the owner to invite you.",
     "inactive": "This share link isn't active anymore.",
     "untitled": "Untitled"
+  },
+  "confirm": {
+    "prompt": "This is shared with specific people. Connect Google to confirm your email address.",
+    "connect": "Connect Google",
+    "refused": "Google didn't confirm this address. Choose the Google account that uses it.",
+    "unreachable": "Could not reach Google. Please try again."
   }
 }

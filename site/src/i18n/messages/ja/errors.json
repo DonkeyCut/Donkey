@@ -300,6 +300,7 @@
   "share_access_lost": "このプロジェクトへのアクセス権が失われました。",
   "share_asset_copy_failed": "アセットをCloudにコピーできませんでした。",
   "share_copy_leftovers": "コピーに失敗しました。Cloudライブラリに未共有のコピーが残っています。削除してから再試行してください。",
+  "share_email_unverified": "この共有を開くには、メールアドレスを確認してください。",
   "share_file_read_failed": "共有用のファイルを読み込めませんでした。",
   "share_no_access": "この共有リンクへのアクセス権がありません。",
   "share_not_found": "共有が見つかりません。",

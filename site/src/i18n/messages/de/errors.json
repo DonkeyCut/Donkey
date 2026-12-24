@@ -300,6 +300,7 @@
   "share_access_lost": "Du hast keinen Zugriff mehr auf dieses Projekt.",
   "share_asset_copy_failed": "Asset konnte nicht in die Cloud kopiert werden.",
   "share_copy_leftovers": "Kopieren fehlgeschlagen. Einige nicht geteilte Kopien verbleiben in deiner Cloud-Mediathek; entferne sie, bevor du es erneut versuchst.",
+  "share_email_unverified": "Bestätige deine E-Mail-Adresse, um diese Freigabe zu öffnen.",
   "share_file_read_failed": "Datei zum Freigeben konnte nicht gelesen werden.",
   "share_no_access": "Du hast keinen Zugriff auf diese Freigabe.",
   "share_not_found": "Freigabe nicht gefunden.",

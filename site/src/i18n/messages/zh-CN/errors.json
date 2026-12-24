@@ -300,6 +300,7 @@
   "share_access_lost": "你已不再拥有此项目的访问权限。",
   "share_asset_copy_failed": "无法将素材复制到云端。",
   "share_copy_leftovers": "复制失败。云端素材库中仍有一些未分享的副本，请先将其删除然后再重试。",
+  "share_email_unverified": "验证你的邮箱地址以打开此分享。",
   "share_file_read_failed": "无法读取要分享的文件。",
   "share_no_access": "你无权访问此分享。",
   "share_not_found": "未找到分享。",

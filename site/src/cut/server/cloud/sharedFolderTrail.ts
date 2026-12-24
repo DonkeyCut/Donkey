@@ -1,15 +1,3 @@
-import type { ShareSettings } from "@/cut/lib/librarySharing";
-
-export function libraryShareAccess(
-  share: ShareSettings & { userId: string },
-  user: { id: string; email: string; emailVerified: boolean } | null,
-): 200 | 401 | 403 {
-  if (share.access === "public") return 200;
-  if (!user) return 401;
-  if (user.id === share.userId) return 200;
-  return user.emailVerified && share.emails.includes(user.email.trim().toLowerCase()) ? 200 : 403;
-}
-
 /** Walk only the requested folder's ancestors. Missing parents and cycles deny access. */
 export async function sharedFolderTrail(
   rootId: string,

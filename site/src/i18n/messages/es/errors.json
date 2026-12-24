@@ -300,6 +300,7 @@
   "share_access_lost": "Ya no tienes acceso a este proyecto.",
   "share_asset_copy_failed": "No se pudo copiar el recurso a Cloud.",
   "share_copy_leftovers": "Error al copiar. Quedan copias no compartidas en tu biblioteca de Cloud; elimínalas antes de reintentar.",
+  "share_email_unverified": "Confirma tu correo electrónico para abrir este contenido compartido.",
   "share_file_read_failed": "No se pudo leer el archivo para compartir.",
   "share_no_access": "No tienes acceso a este enlace compartido.",
   "share_not_found": "No se encontró el enlace compartido.",

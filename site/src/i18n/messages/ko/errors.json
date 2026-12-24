@@ -300,6 +300,7 @@
   "share_access_lost": "이 프로젝트에 대한 접근 권한을 잃었어요.",
   "share_asset_copy_failed": "에셋을 클라우드로 복사하지 못했어요.",
   "share_copy_leftovers": "복사에 실패했어요. Cloud 라이브러리에 공유되지 않은 사본이 남아 있으니 삭제한 후 다시 시도하세요.",
+  "share_email_unverified": "이 공유를 열려면 이메일 주소를 인증해 주세요.",
   "share_file_read_failed": "공유할 파일을 읽지 못했어요.",
   "share_no_access": "이 공유 항목에 대한 접근 권한이 없어요.",
   "share_not_found": "공유 항목을 찾을 수 없어요.",

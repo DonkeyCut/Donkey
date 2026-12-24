@@ -15,5 +15,11 @@
     "deniedAs": "Você não tem acesso a este projeto como {email}. Peça ao proprietário para convidar você.",
     "inactive": "Este link de compartilhamento não está mais ativo.",
     "untitled": "Sem título"
+  },
+  "confirm": {
+    "prompt": "Isso está compartilhado com pessoas específicas. Conecte o Google para confirmar seu endereço de e-mail.",
+    "connect": "Conectar Google",
+    "refused": "O Google não confirmou este endereço. Escolha a conta do Google que o usa.",
+    "unreachable": "Não foi possível acessar o Google. Tente novamente."
   }
 }

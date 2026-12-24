@@ -13,6 +13,7 @@ import { mediaObjectUrl, mediaTreeUrl, mediaUrlLifetime } from "./mediaCdn";
 import { projectHlsPrefix, projectMediaKey } from "./r2";
 import { normalizeEmails, normalizeFeatures, type ShareFeatures } from "./share";
 import { shareCacheHeaders, shareRedirectHeaders } from "./shareCache";
+import { shareAccess, shareEmailUnverified, type ShareViewer } from "@/cut/lib/shareAccess";
 import { UserError } from "@/cut/lib/userError";
 import { caught, decodeFileParam, err, redirect } from "./util";
 
@@ -35,23 +36,44 @@ interface ShareView {
   features: ShareFeatures;
 }
 
+/** Whether this viewer may open the share, from the row's own invite list. */
+export const projectShareAccess = (share: ShareRow, viewer: ShareViewer | null) =>
+  shareAccess({ access: share.access, emails: normalizeEmails(share.emails) ?? [], userId: share.userId }, viewer);
+
+/** The account as its row reads now, for a decision its session is too old for. */
+export const shareViewer = (id: string): Promise<ShareViewer | null> =>
+  prisma.user.findUnique({ where: { id }, select: { id: true, email: true, emailVerified: true } });
+
+/** The signed-in viewer. The session cookie carries its user for five minutes,
+ * so an account that proved its address a moment ago still reads unverified
+ * there; only that case goes back to the row. */
+async function sessionViewer(req: Request): Promise<ShareViewer | null> {
+  const session = await auth.api.getSession({ headers: req.headers });
+  if (!session?.user) {
+    return null;
+  }
+  return session.user.emailVerified ? session.user : shareViewer(session.user.id);
+}
+
 /** Resolve who may see this share: the row must exist, and a restricted share
- * additionally needs a signed-in viewer who is the owner or an invitee.
- * Returns the error Response to send when access fails. */
+ * additionally needs a signed-in viewer who is the owner or an invitee whose
+ * address is proven. Returns the error Response to send when access fails. */
 export async function resolveShare(token: string, req: Request): Promise<ShareView | Response> {
   if (!token || token.length > 64) return err(SHARE_NOT_FOUND, 404);
   const share = await prisma.cutProjectShare.findUnique({ where: { id: token } });
   if (!share) return err(SHARE_NOT_FOUND, 404);
   const features = normalizeFeatures(share.features);
-  if (share.access === "public") return { share, features };
-  const session = await auth.api.getSession({ headers: req.headers });
-  if (!session?.user) return err(new UserError("share_sign_in_required", "Sign in to view this project."), 401);
-  const email = session.user.email?.toLowerCase() ?? "";
-  const invited = (normalizeEmails(share.emails) ?? []).includes(email);
-  if (session.user.id !== share.userId && !invited) {
-    return err(new UserError("share_access_denied", "You don't have access to this project."), 403);
+  const access = projectShareAccess(share, share.access === "public" ? null : await sessionViewer(req));
+  if (access === "allowed") {
+    return { share, features };
   }
-  return { share, features };
+  if (access === "signed-out") {
+    return err(new UserError("share_sign_in_required", "Sign in to view this project."), 401);
+  }
+  if (access === "unverified") {
+    return err(shareEmailUnverified(), 403);
+  }
+  return err(new UserError("share_access_denied", "You don't have access to this project."), 403);
 }
 
 async function ownerProject(share: ShareRow) {

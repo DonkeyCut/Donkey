@@ -7,20 +7,23 @@ import { useTranslations } from "next-intl";
 import { authHrefFor } from "@/app/_components/landing/useAppEntryHref";
 import { Button } from "@/components/ui/button";
 import { Editor } from "@/cut/components/Editor";
+import { ConfirmShareEmail } from "@/cut/components/share/ConfirmShareEmail";
 import { MobileShare } from "@/cut/components/share/MobileShare";
 import { useIsNarrowAtOpen } from "@/cut/hooks/useIsNarrow";
 import { bindCutMode } from "@/cut/lib/backend";
 import { bindSharedBackend } from "@/cut/lib/backend/shared";
 import { holdThreadsInMemory } from "@/cut/lib/chatThreads";
+import { SHARE_EMAIL_UNVERIFIED } from "@/cut/lib/shareAccess";
 import { useEditor } from "@/cut/lib/store";
 import type { ShareFeatures } from "@/cut/lib/types";
+import { failureCode } from "@/cut/lib/userError";
 import { useSession } from "@/lib/auth-client";
 
 // The read-only share view. This route sits beside the app subtree on purpose:
 // /cut/app is session-gated (RequireSession) and engine-gated (ConnectGate),
 // and a public share link must open with neither. The share meta fetch is the
-// access check — the server answers 401 (sign in), 403 (not invited), or 404
-// (no such share) — and on success the page binds the shared backend and
+// access check — the server answers 401 (sign in), 403 (not invited, or an
+// address nobody proved), or 404 (no such share) — and on success the page binds the shared backend and
 // mounts the editor in viewer mode.
 
 type Gate =
@@ -28,6 +31,7 @@ type Gate =
   | { state: "ready"; projectId: string; name: string; features: ShareFeatures }
   | { state: "signin" }
   | { state: "denied" }
+  | { state: "unverified" }
   | { state: "missing" };
 
 export function SharedProject() {
@@ -44,7 +48,10 @@ export function SharedProject() {
       .then(async (res) => {
         if (!alive) return;
         if (res.status === 401) return setGate({ state: "signin" });
-        if (res.status === 403) return setGate({ state: "denied" });
+        if (res.status === 403) {
+          const refusal = failureCode(await res.json().catch(() => null));
+          return setGate({ state: refusal?.code === SHARE_EMAIL_UNVERIFIED ? "unverified" : "denied" });
+        }
         if (!res.ok) return setGate({ state: "missing" });
         const meta = (await res.json()) as {
           projectId: string;
@@ -107,6 +114,8 @@ export function SharedProject() {
             <p className="text-sm text-muted-foreground">{t("signInPrompt")}</p>
             <Button onClick={signIn}>{t("signIn")}</Button>
           </>
+        ) : gate.state === "unverified" ? (
+          <ConfirmShareEmail />
         ) : gate.state === "denied" ? (
           <p className="text-sm text-muted-foreground">
             {session?.user.email ? t("deniedAs", { email: session.user.email }) : t("denied")}

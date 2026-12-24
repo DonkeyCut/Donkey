@@ -15,8 +15,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { creatorLocaleOf } from "./creatorLocale";
 import { copy, projectMediaKey } from "./r2";
-import { normalizeEmails, normalizeFeatures } from "./share";
-import { filterDocForShare, resolveShare, type ShareRow } from "./sharedView";
+import { normalizeFeatures } from "./share";
+import { filterDocForShare, projectShareAccess, resolveShare, shareViewer, type ShareRow } from "./sharedView";
 import { addUsage, quotaCheck } from "./usage";
 import { errorFields, UserError } from "@/cut/lib/userError";
 import { caught, err } from "./util";
@@ -185,7 +185,7 @@ async function shareSource(job: { shareId: string | null; userId: string }): Pro
     ? await prisma.cutProjectShare.findUnique({ where: { id: job.shareId } })
     : null;
   if (!share) return COPY_FAILURES.shareRemoved;
-  if (!(await viewerAllowed(share, job.userId))) {
+  if (projectShareAccess(share, await shareViewer(job.userId)) !== "allowed") {
     return COPY_FAILURES.accessLost;
   }
   const plan = await copyPlan(share);
@@ -245,18 +245,6 @@ async function duplicateSource(job: {
     chats,
     added: mediaBytes(media),
   };
-}
-
-/** Re-check the job's viewer against the share at execution time — access
- * revoked between request and drain cancels the copy. */
-async function viewerAllowed(share: ShareRow, viewerId: string): Promise<boolean> {
-  if (share.access === "public" || share.userId === viewerId) return true;
-  const user = await prisma.user.findUnique({
-    where: { id: viewerId },
-    select: { email: true },
-  });
-  const email = user?.email?.toLowerCase() ?? "";
-  return (normalizeEmails(share.emails) ?? []).includes(email);
 }
 
 /** Queue the job and hand back its id; without a queue (local dev) the job

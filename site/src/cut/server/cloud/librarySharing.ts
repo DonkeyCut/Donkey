@@ -7,7 +7,8 @@ import {
   libraryShareTargetSchema, shareSettingsSchema,
   type LibraryShareTarget, type SharedLibraryPage,
 } from "@/cut/lib/librarySharing";
-import { libraryShareAccess, sharedFolderTrail } from "@/cut/server/cloud/libraryShareAccess";
+import { shareAccess, shareEmailUnverified, type ShareViewer } from "@/cut/lib/shareAccess";
+import { sharedFolderTrail } from "@/cut/server/cloud/sharedFolderTrail";
 import { assetView, libraryCloud, templateView } from "@/cut/server/cloud/library";
 import { mediaObjectUrl } from "@/cut/server/cloud/mediaCdn";
 import { libraryCardKey } from "@/cut/server/cloud/r2";
@@ -26,7 +27,7 @@ const querySchema = z.object({
 
 export function createLibrarySharing(
   db: Pick<typeof prisma, "cutFolder" | "cutLibraryAsset" | "cutLibraryShare" | "cutTemplate" | "cutMediaObject">,
-  getSession: (headers: Headers) => Promise<{ user: { id: string; email: string; emailVerified: boolean } } | null>,
+  getSession: (headers: Headers) => Promise<{ user: ShareViewer } | null>,
   getPageSize: () => Promise<number>,
   signMedia: typeof mediaObjectUrl = mediaObjectUrl,
   queueCard: (userId: string, assetId: string) => Promise<void> = libraryCloud.queueCard,
@@ -266,8 +267,16 @@ export function createLibrarySharing(
     const target = libraryShareTargetSchema.safeParse({ kind: share.kind, id: share.targetId });
     if (!settings.success || !target.success) return err("Not found.", 404);
     const session = share.access === "public" ? null : await getSession(req.headers);
-    const status = libraryShareAccess({ ...settings.data, userId: share.userId }, session?.user ?? null);
-    if (status !== 200) return err(status === 401 ? new UserError("share_sign_in", "Sign in to view this share.") : new UserError("share_no_access", "You don't have access to this share."), status);
+    const access = shareAccess({ ...settings.data, userId: share.userId }, session?.user ?? null);
+    if (access === "signed-out") {
+      return err(new UserError("share_sign_in", "Sign in to view this share."), 401);
+    }
+    if (access === "unverified") {
+      return err(shareEmailUnverified(), 403);
+    }
+    if (access === "not-invited") {
+      return err(new UserError("share_no_access", "You don't have access to this share."), 403);
+    }
     const owned = await ownedTarget(share.userId, target.data);
     if (!owned) return err("Not found.", 404);
     return { share, target: target.data, owned };

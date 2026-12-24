@@ -19,7 +19,8 @@ export class ApiError extends Error {
   }
 }
 
-type ApiErrorBody = { error?: string; message?: string; issues?: ApiIssue[] };
+// A coded refusal carries its code beside its English; a plain one is its code.
+type ApiErrorBody = { code?: string; error?: string; message?: string; issues?: ApiIssue[] };
 
 export async function apiFetch<T>(
   path: string,
@@ -44,7 +45,7 @@ export async function apiFetch<T>(
     throw new ApiError(
       body.message ?? body.error ?? response.statusText,
       response.status,
-      body.error ?? null,
+      body.code ?? body.error ?? null,
       Array.isArray(body.issues) ? body.issues : [],
     );
   }

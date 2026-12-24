@@ -15,5 +15,11 @@
     "deniedAs": "你以 {email} 登录的账号没有此项目的访问权限。请联系所有者邀请你。",
     "inactive": "此分享链接已失效。",
     "untitled": "未命名"
+  },
+  "confirm": {
+    "prompt": "此内容仅分享给特定人员。连接 Google 以验证你的邮箱地址。",
+    "connect": "连接 Google",
+    "refused": "Google 未确认此地址。请选择使用该地址的 Google 账号。",
+    "unreachable": "无法连接到 Google。请重试。"
   }
 }

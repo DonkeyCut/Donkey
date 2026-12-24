@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { prisma } from "@/lib/prisma";
-import { libraryShareAccess, sharedFolderTrail } from "@/cut/server/cloud/libraryShareAccess";
+import { SHARE_EMAIL_UNVERIFIED, shareAccess } from "@/cut/lib/shareAccess";
+import { sharedFolderTrail } from "@/cut/server/cloud/sharedFolderTrail";
 import { createLibrarySharing } from "@/cut/server/cloud/librarySharing";
 import { shareSettingsSchema } from "@/cut/lib/librarySharing";
 
@@ -46,15 +47,25 @@ function harness() {
 describe("library sharing", () => {
   test("access requires public sharing, ownership, or a verified invited email", () => {
     const settings = { userId: "owner", access: "restricted" as const, emails: ["friend@example.com"] };
-    expect(libraryShareAccess(settings, null)).toBe(401);
-    expect(libraryShareAccess({ ...settings, access: "public" }, null)).toBe(200);
-    expect(libraryShareAccess(settings, { id: "owner", email: "owner@example.com", emailVerified: false })).toBe(200);
-    expect(libraryShareAccess(settings, { id: "friend", email: "FRIEND@example.com", emailVerified: true })).toBe(200);
-    expect(libraryShareAccess(settings, { id: "friend", email: "friend@example.com", emailVerified: false })).toBe(403);
-    expect(libraryShareAccess(settings, { id: "stranger", email: "stranger@example.com", emailVerified: true })).toBe(403);
+    expect(shareAccess(settings, null)).toBe("signed-out");
+    expect(shareAccess({ ...settings, access: "public" }, null)).toBe("allowed");
+    expect(shareAccess(settings, { id: "owner", email: "owner@example.com", emailVerified: false })).toBe("allowed");
+    expect(shareAccess(settings, { id: "friend", email: "FRIEND@example.com", emailVerified: true })).toBe("allowed");
+    expect(shareAccess(settings, { id: "friend", email: "friend@example.com", emailVerified: false })).toBe("unverified");
+    expect(shareAccess(settings, { id: "stranger", email: "stranger@example.com", emailVerified: true })).toBe("not-invited");
     expect(shareSettingsSchema.parse({ access: "restricted", emails: [" Friend@example.com ", "friend@example.com"] }).emails).toEqual(["friend@example.com"]);
     expect(shareSettingsSchema.safeParse({ access: "public", emails: ["bad"] }).success).toBe(false);
     expect(shareSettingsSchema.safeParse({ access: "typo", emails: [] }).success).toBe(false);
+  });
+  test("an invited account with an unproven address is asked to prove it", async () => {
+    const { api, db, session } = harness();
+    db.cutLibraryShare.findUnique.mockResolvedValue({ ...share, access: "restricted", emails: ["friend@example.com"] as never[] });
+    session.mockResolvedValue({ user: { id: "friend", email: "friend@example.com", emailVerified: false } } as never);
+    const refused = await api.media(request(), token, "asset");
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe(SHARE_EMAIL_UNVERIFIED);
+    session.mockResolvedValue({ user: { id: "friend", email: "friend@example.com", emailVerified: true } } as never);
+    expect((await api.media(request(), token, "asset")).status).toBe(302);
   });
   test("ancestry accepts descendants and rejects siblings, missing parents, and cycles", async () => {
     const rows = [folder("root"), folder("child", "root"), folder("grandchild", "child"), folder("sibling"), folder("cycle", "cycle")];

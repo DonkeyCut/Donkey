@@ -12,7 +12,9 @@ import { librarySharePath, type SharedLibraryAsset } from "@/cut/lib/libraryShar
 import { authHrefFor } from "@/app/_components/landing/useAppEntryHref";
 import { LibraryCard, LIBRARY_TILE_AREA, LIBRARY_AUDIO_TILE_AREA } from "@/cut/components/LibraryCard";
 import { Lightbox, MediaViewer } from "@/cut/components/Lightbox";
+import { ConfirmShareEmail } from "@/cut/components/share/ConfirmShareEmail";
 import { useCutBase } from "@/cut/lib/nav";
+import { SHARE_EMAIL_UNVERIFIED } from "@/cut/lib/shareAccess";
 
 /** Where a shared asset's file, poster, and playable copy live. */
 function sharedMediaOf(asset: SharedLibraryAsset, token: string) {
@@ -66,6 +68,7 @@ export function SharedLibraryView() {
   };
   const data = query.data;
   const status = query.error instanceof ApiError ? query.error.status : 0;
+  const unverified = query.error instanceof ApiError && query.error.code === SHARE_EMAIL_UNVERIFIED;
   return <main className="app-surface min-h-dvh min-w-0 bg-background font-system text-foreground">
     {/* A single shared asset takes the whole window, at a fixed height: the
         viewer's size container only reports a height its column pins down,
@@ -77,6 +80,7 @@ export function SharedLibraryView() {
         <span className="text-xs text-muted-foreground">{data?.kind === "asset" ? t("viewOnlyAsset") : t("viewOnly")}</span>
       </header>
       {query.isPending ? <div role="status" className="grid min-h-64 place-items-center"><Loader2 aria-label={t("loading")} className="size-5 animate-spin" /></div>
+        : unverified ? <div className="grid min-h-64 place-items-center"><ConfirmShareEmail /></div>
         : query.isError ? <div className="flex min-h-64 flex-col items-center justify-center gap-4 text-center">
           <p role="alert" className="text-sm text-muted-foreground">{status === 401 ? t("signInToView") : status === 403 ? t("noAccess") : status === 404 ? t("gone") : t("loadFailed")}</p>
           {status === 401 || status === 403

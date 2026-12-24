@@ -300,6 +300,7 @@
   "share_access_lost": "You no longer have access to this project.",
   "share_asset_copy_failed": "Could not copy the asset to Cloud.",
   "share_copy_leftovers": "Copy failed. Some unshared copies remain in your Cloud library; remove them before retrying.",
+  "share_email_unverified": "Confirm your email address to open this share.",
   "share_file_read_failed": "Could not read the file for sharing.",
   "share_no_access": "You don't have access to this share.",
   "share_not_found": "Share not found.",

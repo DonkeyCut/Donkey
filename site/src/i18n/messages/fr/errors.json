@@ -300,6 +300,7 @@
   "share_access_lost": "Vous n'avez plus accès à ce projet.",
   "share_asset_copy_failed": "Impossible de copier l'élément multimédia vers le Cloud.",
   "share_copy_leftovers": "Échec de la copie. Des copies non partagées subsistent dans votre bibliothèque Cloud ; supprimez-les avant de réessayer.",
+  "share_email_unverified": "Confirmez votre adresse e-mail pour ouvrir ce partage.",
   "share_file_read_failed": "Impossible de lire le fichier pour le partage.",
   "share_no_access": "Vous n'avez pas accès à ce partage.",
   "share_not_found": "Partage introuvable.",

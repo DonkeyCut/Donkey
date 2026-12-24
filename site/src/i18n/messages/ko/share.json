@@ -15,5 +15,11 @@
     "deniedAs": "{email} 계정으로는 이 프로젝트에 접근할 수 없어요. 소유자에게 초대를 요청해 보세요.",
     "inactive": "이 공유 링크는 더 이상 유효하지 않아요.",
     "untitled": "제목 없음"
+  },
+  "confirm": {
+    "prompt": "특정 사용자에게만 공유된 항목이에요. 이메일 주소를 확인하려면 Google을 연결해 주세요.",
+    "connect": "Google 연결",
+    "refused": "Google에서 이 주소를 확인하지 못했어요. 해당 주소를 사용하는 Google 계정을 선택해 주세요.",
+    "unreachable": "Google에 연결할 수 없어요. 다시 시도해 주세요."
   }
 }
