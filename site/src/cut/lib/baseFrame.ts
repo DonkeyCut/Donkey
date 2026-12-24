@@ -23,7 +23,17 @@ import {
   type ParsedLut,
   type SourceProfile,
 } from "@donkeycut/effects-kit";
-import { coveredSrc, frameSink, openMedia, videoTrackOf, type FrameCanvasSink, type FrameSize, type FrameSinkOptions } from "./mediaRead";
+import {
+  coveredSrc,
+  frameSink,
+  openMedia,
+  steadyFrame,
+  steadyFrames,
+  videoTrackOf,
+  type FrameCanvasSink,
+  type FrameSize,
+  type FrameSinkOptions,
+} from "./mediaRead";
 import { sampleClipColorRead, sampleClipFrameData } from "./previewCanvas";
 import { colorRead, fileAt, previewFile, type ColorRead } from "./sourceColor";
 import { useEditor } from "./store";
@@ -156,7 +166,7 @@ export async function baseFrameAt(master: string, time: number, size?: FrameSize
   try {
     const track = await videoTrackOf(input);
     if (!track) throw new UserError("media_no_readable_video", "This file has no readable video.");
-    return await baseFrameSink(track, size, colorReadAt(url)).getCanvas(Math.max(0, time));
+    return await steadyFrame((retry) => baseFrameSink(track, size, colorReadAt(url), retry), Math.max(0, time));
   } finally {
     input.dispose();
   }
@@ -174,7 +184,8 @@ export async function rawFrameAt(master: string, time: number, size: FrameSize):
     if (!track) throw new UserError("media_no_readable_video", "This file has no readable video.");
     const read = colorReadAt(url);
     const colorSpace = read.colorSpace;
-    const frame = await frameSink(track, size, colorSpace ? { colorSpace } : {}).getCanvas(Math.max(0, time));
+    const open = (retry?: FrameSinkOptions) => frameSink(track, size, { ...retry, ...(colorSpace ? { colorSpace } : {}) });
+    const frame = await steadyFrame(open, Math.max(0, time));
     const ctx = frame?.canvas.getContext("2d") as CanvasRenderingContext2D | null | undefined;
     if (!frame || !ctx) return null;
     const drawn = await read.settled();
@@ -187,22 +198,8 @@ export async function rawFrameAt(master: string, time: number, size: FrameSize):
   }
 }
 
-// The DOMException names of a decoder that failed on its input, of one that
-// could not open (Chrome: OperationError, "Unsupported configuration."), and
-// of a decoded frame the canvas cannot read back (Firefox: Passed-in video
-// frame is "broken").
-const DECODER_FAILURES = new Set(["EncodingError", "OperationError", "InvalidStateError"]);
-
-const decoderFailed = (err: unknown) => err instanceof DOMException && DECODER_FAILURES.has(err.name);
-
 /** Base-rendering frames at ascending `times`, in one decode pass; null for a
- * time the track has no frame for.
- *
- * A machine's hardware decoder can refuse a stream every other decoder plays
- * — Linux VA-API, an Android MediaCodec, a phone out of sessions — and says
- * only "Decoding error.", or hand back a frame the canvas cannot draw. The
- * pass then goes on in software from the frame it failed on; a software
- * decoder that fails too ends the read. */
+ * time the track has no frame for. */
 export async function* baseFramesAt(master: string, times: number[], size?: FrameSize): AsyncGenerator<WrappedCanvas | null> {
   // A stream this page cannot decode reads from its compat proxy, and the
   // proxy's own recipe draws it.
@@ -211,16 +208,7 @@ export async function* baseFramesAt(master: string, times: number[], size?: Fram
   try {
     const track = await videoTrackOf(input);
     if (!track) throw new UserError("media_no_readable_video", "This file has no readable video.");
-    let next = 0;
-    try {
-      for await (const frame of baseFrameSink(track, size, colorReadAt(url)).canvasesAtTimestamps(times)) {
-        next++;
-        yield frame;
-      }
-    } catch (err) {
-      if (!decoderFailed(err)) throw err;
-      yield* baseFrameSink(track, size, colorReadAt(url), { software: true }).canvasesAtTimestamps(times.slice(next));
-    }
+    yield* steadyFrames((retry) => baseFrameSink(track, size, colorReadAt(url), retry), times);
   } finally {
     input.dispose();
   }

@@ -653,6 +653,47 @@ function fromFirstFrame(track: InputVideoTrack, sink: FrameCanvasSink): FrameCan
   };
 }
 
+// The DOMException names of a decoder that failed on its input, of one that
+// could not open (Chrome: OperationError, "Unsupported configuration."), and
+// of a decoded frame the canvas cannot read back (Firefox: Passed-in video
+// frame is "broken").
+const DECODER_FAILURES = new Set(["EncodingError", "OperationError", "InvalidStateError"]);
+
+const decoderFailed = (err: unknown) => err instanceof DOMException && DECODER_FAILURES.has(err.name);
+
+/** Opens a read's sink, with the options a second try adds. */
+type OpenSink = (retry?: Pick<FrameSinkOptions, "software">) => FrameCanvasSink;
+
+/** One frame at `time`, read in software when the machine's decoder fails. */
+export async function steadyFrame(open: OpenSink, time: number): Promise<WrappedCanvas | null> {
+  try {
+    return await open().getCanvas(time);
+  } catch (err) {
+    if (!decoderFailed(err)) throw err;
+    return open({ software: true }).getCanvas(time);
+  }
+}
+
+/** Frames at ascending `times`, in one decode pass.
+ *
+ * A machine's hardware decoder can refuse a stream every other decoder plays
+ * — Linux VA-API, an Android MediaCodec, a phone out of sessions — and says
+ * only "Decoding error.", or hand back a frame the canvas cannot draw. The
+ * pass then goes on in software from the frame it failed on; a software
+ * decoder that fails too ends the read. */
+export async function* steadyFrames(open: OpenSink, times: number[]): AsyncGenerator<WrappedCanvas | null> {
+  let next = 0;
+  try {
+    for await (const frame of open().canvasesAtTimestamps(times)) {
+      next++;
+      yield frame;
+    }
+  } catch (err) {
+    if (!decoderFailed(err)) throw err;
+    yield* open({ software: true }).canvasesAtTimestamps(times.slice(next));
+  }
+}
+
 function capToTrack(track: InputVideoTrack, size?: FrameSize): FrameSize | undefined {
   if (!size) return size;
   // A backing that resolves its metadata asynchronously — HLS, a segmented
@@ -707,7 +748,13 @@ export async function* framesAt(
   try {
     const track = await videoTrackOf(input);
     if (!track) throw new UnreadableMediaError("This file has no readable video.");
-    yield* frameSink(track, size, opts).canvasesAtTimestamps(times);
+    // A caller already reading in software runs its own retries (sourceCompare.ts).
+    if (opts?.software) {
+      yield* frameSink(track, size, opts).canvasesAtTimestamps(times);
+      return;
+    }
+
+    yield* steadyFrames((retry) => frameSink(track, size, { ...opts, ...retry }), times);
   } finally {
     input.dispose();
   }
@@ -730,7 +777,7 @@ export async function frameAt(
   return withMedia(coveredSrc("video", src), async (input) => {
     const track = await videoTrackOf(input);
     if (!track) throw new UnreadableMediaError("This file has no readable video.");
-    return frameSink(track, size).getCanvas(Math.max(0, time));
+    return steadyFrame((retry) => frameSink(track, size, retry), Math.max(0, time));
   });
 }
 

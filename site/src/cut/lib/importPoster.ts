@@ -1,4 +1,4 @@
-import { frameSink, openMedia, videoTrackOf } from "@/cut/lib/mediaRead";
+import { frameSink, openMedia, steadyFrame, videoTrackOf } from "@/cut/lib/mediaRead";
 import { rasterCanvasToBlob } from "@/cut/lib/raster";
 
 // Visible import cards share one decoder slot, separate from the upload queue.
@@ -31,11 +31,8 @@ export function importPoster(
       const width = track.displayWidth;
       const height = track.displayHeight;
       const aspect = width && height ? width / height : 1;
-      const frame = await frameSink(
-        track,
-        { width: Math.round(size * Math.sqrt(aspect)), height: Math.round(size / Math.sqrt(aspect)), fit: "cover" },
-        { poolSize: 1 },
-      ).getCanvas(0);
+      const tile = { width: Math.round(size * Math.sqrt(aspect)), height: Math.round(size / Math.sqrt(aspect)), fit: "cover" as const };
+      const frame = await steadyFrame((retry) => frameSink(track, tile, { poolSize: 1, ...retry }), 0);
       signal.throwIfAborted();
       if (!frame) throw new Error("No readable video frame.");
       try {

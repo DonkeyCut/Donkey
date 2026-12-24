@@ -13,7 +13,7 @@ import {
   prepareImport,
   renderAudioSpanWav,
 } from "./media";
-import { frameSink, openMedia, videoTrackOf } from "./mediaRead";
+import { frameSink, openMedia, steadyFrame, videoTrackOf } from "./mediaRead";
 import { reportSwallowed } from "./report";
 import { createRasterCanvas, rasterCanvasToDataUrl } from "./raster";
 import { useEditor } from "./store";
@@ -232,7 +232,7 @@ async function captureFrame(
         ? Math.min(Math.max(0, opts.at), Math.max(0, dur - 0.05))
         : Math.min(1, Math.max(0.1, dur / 10));
     const width = Math.min(opts?.width ?? MAX_W, await track.getDisplayWidth());
-    const frame = await frameSink(track, { width }).getCanvas(at);
+    const frame = await steadyFrame((retry) => frameSink(track, { width }, retry), at);
     if (!frame) throw new UserError("video_frame_unreadable", "The video has no readable frame.");
     const canvas = frame.canvas;
     return splitDataUrl(
