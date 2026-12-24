@@ -8,6 +8,7 @@ import { trackSignup } from "@/lib/meta/signup";
 import { provisionSignupGrants } from "@/lib/onboarding/signup-grants";
 import { prisma } from "@/lib/prisma";
 import { emailPasswordDisabledPaths, emailPasswordGuard, emailPasswordOptions } from "@/lib/email-password-auth";
+import { providerEmailProof } from "@/lib/provider-email-proof";
 import { AUTH_ERROR_PATH } from "@/lib/signInReturn";
 
 // donkeycut.com owns sign-in: the auth pages, the auth API, and the Google
@@ -60,6 +61,7 @@ export const auth = betterAuth({
     provider: "postgresql",
   }),
   databaseHooks: {
+    account: providerEmailProof,
     user: {
       create: {
         // Every new account is provisioned with its signup credit grant, its
