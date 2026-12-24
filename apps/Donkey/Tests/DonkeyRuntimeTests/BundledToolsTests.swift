@@ -63,13 +63,7 @@ struct BundledToolsTests {
         // scripts/ensure-bundled-tools.sh (which packaging validates the baked app against). They
         // have to agree — a tool in only one of them either ships unannounced or is declared and
         // never staged. Read the script's own `--list` output rather than re-typing the names.
-        let repoRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()  // DonkeyRuntimeTests
-            .deletingLastPathComponent()  // Tests
-            .deletingLastPathComponent()  // Donkey
-            .deletingLastPathComponent()  // apps
-            .deletingLastPathComponent()  // <repo root>
-        let script = repoRoot.appendingPathComponent("scripts/ensure-bundled-tools.sh")
+        let script = Self.repoRoot.appendingPathComponent("scripts/ensure-bundled-tools.sh")
         try #require(FileManager.default.isReadableFile(atPath: script.path))
 
         let process = Process()
@@ -89,5 +83,57 @@ struct BundledToolsTests {
                 .filter { !$0.isEmpty }
         )
         #expect(staged == BundledTools.executableNames)
+    }
+
+    @Test
+    func aToolOffItsPinIsRefused() throws {
+        // ffmpeg-release and ytdlp-release name what the app ships, so a tools directory holding
+        // another version of either is stale and must not be packaged.
+        #expect(try ensureToolsStatus() == 0)
+        #expect(try ensureToolsStatus(ffmpegVersion: "7.1.1") != 0)
+        #expect(try ensureToolsStatus(ytdlpVersion: "2026.08.19") != 0)
+    }
+
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()  // DonkeyRuntimeTests
+        .deletingLastPathComponent()  // Tests
+        .deletingLastPathComponent()  // Donkey
+        .deletingLastPathComponent()  // apps
+        .deletingLastPathComponent()  // <repo root>
+
+    /// The exit status of ensure-bundled-tools.sh over a directory of stub tools. Each stub answers
+    /// its version flag with the version given, or with its pin.
+    private func ensureToolsStatus(
+        ffmpegVersion: String = "$FFMPEG_VERSION",
+        ytdlpVersion: String = "$YTDLP_VERSION"
+    ) throws -> Int32 {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("donkey-tools-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // The stubs source the release files, so a bump needs no change here.
+        let pins = Self.repoRoot.appendingPathComponent("site/src/cut/worker").path
+        let stubs = [
+            "ffmpeg": ". '\(pins)/ffmpeg-release'\necho \"ffmpeg version \(ffmpegVersion) Copyright\"",
+            "ffprobe": "exit 0",
+            "yt-dlp": ". '\(pins)/ytdlp-release'\necho \"\(ytdlpVersion)\"",
+        ]
+        for (name, body) in stubs {
+            let tool = dir.appendingPathComponent(name)
+            try "#!/bin/sh\n\(body)\n".write(to: tool, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = [Self.repoRoot.appendingPathComponent("scripts/ensure-bundled-tools.sh").path]
+        process.environment = ProcessInfo.processInfo.environment
+            .merging(["DONKEY_TOOLS_DIR": dir.path]) { _, new in new }
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
     }
 }
