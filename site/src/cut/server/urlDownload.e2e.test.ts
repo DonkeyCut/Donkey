@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -91,6 +91,71 @@ test.skipIf(!downloadTools)("imports media from a signed attachment URL with a l
     await rm(dir, { force: true, recursive: true });
   }
 }, 60_000);
+
+// A stand-in yt-dlp, first on PATH: it writes down the arguments of each run,
+// answers the probe, and lands the fixture where the download asked for it.
+// `refuse` is a shell test on "$*" that picks the runs it fails, with `reason`.
+const withYtDlp = async (
+  refuse: string,
+  reason: string,
+  check: (runs: string[], files: number) => void
+) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "cut-ytdlp-"));
+  const oldPath = process.env.PATH;
+  try {
+    const fixture = source(dir, "fixture.mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+    const bin = path.join(dir, "bin");
+    const log = path.join(dir, "runs.log");
+    await mkdir(bin);
+    await writeFile(path.join(bin, "yt-dlp"), `#!/bin/sh
+echo "BUN_BE_BUN=$BUN_BE_BUN $*" >> "${log}"
+if ${refuse}; then echo "${reason}" >&2; exit 2; fi
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-o" ]; then cp "${fixture}" "$(printf '%s' "$2" | sed 's/%(ext)s$/mp4/')"; fi
+  shift
+done
+echo '{"title":"Clip","extractor":"youtube"}'
+`);
+    await chmod(path.join(bin, "yt-dlp"), 0o755);
+    process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+    const result = await download("https://www.youtube.com/watch?v=fixture", dir);
+    check((await readFile(log, "utf8")).trim().split("\n"), result.files.length);
+  } finally {
+    process.env.PATH = oldPath;
+    await rm(dir, { force: true, recursive: true });
+  }
+};
+
+suite("the JavaScript runtime YouTube's challenge needs", () => {
+  const flag = `--js-runtimes bun:${process.execPath}`;
+
+  test("goes to the probe and the download", async () => {
+    await withYtDlp("false", "", (runs, files) => {
+      expect(files).toBe(1);
+      expect(runs).toHaveLength(2);
+      for (const run of runs) {
+        expect(run.startsWith("BUN_BE_BUN=1 ")).toBe(true);
+        expect(run).toContain(flag);
+      }
+    });
+  });
+
+  test("a yt-dlp from before the option runs without it", async () => {
+    const refuse = `case "$*" in *--js-runtimes*) true;; *) false;; esac`;
+    await withYtDlp(refuse, "yt-dlp: error: no such option: --js-runtimes", (runs, files) => {
+      expect(files).toBe(1);
+      expect(runs.map((run) => run.includes(flag))).toEqual([true, false, true, false]);
+    });
+  });
+
+  test("a download that fails with it is tried again without", async () => {
+    const refuse = `case "$*" in *--js-runtimes*--print-json*) true;; *) false;; esac`;
+    await withYtDlp(refuse, "ERROR: [youtube] fixture: HTTP Error 403: Forbidden", (runs, files) => {
+      expect(files).toBe(1);
+      expect(runs.map((run) => run.includes(flag))).toEqual([true, true, false]);
+    });
+  });
+});
 
 suite("playableMedia", () => {
   test("an H.264 mp4 is handed back untouched", async () => {

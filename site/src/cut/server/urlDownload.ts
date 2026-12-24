@@ -800,15 +800,40 @@ function clamp(text: string, max: number): string {
 // starts — the site breaks them one at a time. Each entry is a full attempt
 // with a different client, so a broken one costs a retry instead of the
 // import. Only YouTube reads the argument, so only YouTube pays for the ladder.
-const YT_PLAYER_CLIENTS = [null, "mweb", "android"];
+//
+// YouTube also guards formats with a JavaScript challenge, which yt-dlp solves
+// when it is given a runtime. The first attempt has one; the rest run without,
+// so a runtime yt-dlp can't work with costs a retry too.
+interface Attempt {
+  client: string | null;
+  runtime: boolean;
+}
+const PLAIN_ATTEMPT: Attempt = { client: null, runtime: false };
+const YT_ATTEMPTS: Attempt[] = [
+  { client: null, runtime: true },
+  PLAIN_ATTEMPT,
+  { client: "mweb", runtime: false },
+  { client: "android", runtime: false },
+];
 const YT_HOST = /(^|\.)(youtube\.com|youtu\.be)$/i;
 
-function playerClients(url: string): (string | null)[] {
+function isYouTube(url: string): boolean {
   try {
-    return YT_HOST.test(new URL(url).hostname) ? YT_PLAYER_CLIENTS : [null];
+    return YT_HOST.test(new URL(url).hostname);
   } catch {
-    return [null];
+    return false;
   }
+}
+
+/** The runtime already running this code, named the way yt-dlp takes it: Node
+ * on the render worker, Bun in the Mac's engine. The engine is a compiled Bun
+ * executable, which acts as plain `bun` when BUN_BE_BUN is set. */
+function jsRuntime(): { args: string[]; env: Record<string, string> } {
+  const bun = Boolean(process.versions.bun);
+  return {
+    args: ["--js-runtimes", `${bun ? "bun" : "node"}:${process.execPath}`],
+    env: bun ? { BUN_BE_BUN: "1" } : {},
+  };
 }
 
 /** Every yt-dlp this machine can run, in PATH order and deduped by the file
@@ -845,10 +870,11 @@ function ytDlpBinaries(): string[] {
 async function probeUrl(url: string): Promise<{ meta: YtMeta; bin: string }> {
   const bins = ytDlpBinaries();
   if (bins.length === 0) throw new MissingToolError();
+  const runtime = isYouTube(url);
   let first: unknown;
   for (const bin of bins) {
     try {
-      return { meta: await ytDlpJson(bin, ["--skip-download", "--dump-json", url]), bin };
+      return { meta: await ytDlpJson(bin, ["--skip-download", "--dump-json", url], { runtime }), bin };
     } catch (e) {
       first ??= e;
     }
@@ -874,15 +900,16 @@ async function runYtDlp(
 ): Promise<{ meta: YtMeta; dir: string }> {
   const bins = [preferred, ...ytDlpBinaries().filter((b) => b !== preferred)];
   const deadline = Date.now() + DOWNLOAD_BUDGET_MS;
-  const attempts = bins.flatMap((bin) => playerClients(url).map((client) => ({ bin, client })));
+  const ladder = isYouTube(url) ? YT_ATTEMPTS : [PLAIN_ATTEMPT];
+  const attempts = bins.flatMap((bin) => ladder.map((attempt) => ({ bin, attempt })));
   let first: unknown;
-  for (const [i, { bin, client }] of attempts.entries()) {
+  for (const [i, { bin, attempt }] of attempts.entries()) {
     const left = deadline - Date.now();
     if (left <= 0) break;
     const out = path.join(dir, `try${i}`);
     await mkdir(out, { recursive: true });
     try {
-      return { meta: await ytDlp(bin, url, out, client, left, opts), dir: out };
+      return { meta: await ytDlp(bin, url, out, attempt, left, opts), dir: out };
     } catch (e) {
       if (e instanceof MissingToolError) throw e;
       first ??= e;
@@ -895,7 +922,7 @@ function ytDlp(
   bin: string,
   url: string,
   dir: string,
-  client: string | null,
+  { client, runtime }: Attempt,
   timeoutMs: number,
   opts: DownloadOptions = {}
 ): Promise<YtMeta> {
@@ -934,7 +961,7 @@ function ytDlp(
     "-o", path.join(dir, `${randomUUID()}.%(ext)s`),
     "--print-json",
     url,
-  ], timeoutMs);
+  ], { runtime, timeoutMs });
 }
 
 // yt-dlp reports failures as a stderr line aimed at people who file issues on
@@ -984,10 +1011,19 @@ function ytDlpReason(stderr: string): string {
   return clean ? clean.slice(0, 200) : "Download failed.";
 }
 
-/** Run yt-dlp and read the info dict it prints. */
-function ytDlpJson(bin: string, args: string[], timeoutMs = 300_000): Promise<YtMeta> {
+/** Run yt-dlp and read the info dict it prints. With `runtime`, yt-dlp gets
+ * the JavaScript runtime this code runs on; a yt-dlp from before the option
+ * (2025.11) refuses it by name, and runs again without. */
+function ytDlpJson(
+  bin: string,
+  args: string[],
+  { runtime = false, timeoutMs = 300_000 }: { runtime?: boolean; timeoutMs?: number } = {}
+): Promise<YtMeta> {
   return new Promise((resolve, reject) => {
-    const p = spawn(bin, ["--no-playlist", "--no-progress", ...args]);
+    const js = runtime ? jsRuntime() : null;
+    const p = spawn(bin, ["--no-playlist", "--no-progress", ...(js?.args ?? []), ...args], {
+      env: { ...process.env, ...js?.env },
+    });
     const timer = setTimeout(() => {
       p.kill("SIGKILL");
       reject(new UserError("download_timed_out", "Download timed out."));
@@ -1008,6 +1044,10 @@ function ytDlpJson(bin: string, args: string[], timeoutMs = 300_000): Promise<Yt
     });
     p.on("close", (code) => {
       clearTimeout(timer);
+      if (code !== 0 && js && err.includes("no such option: --js-runtimes")) {
+        resolve(ytDlpJson(bin, args, { timeoutMs }));
+        return;
+      }
       if (code !== 0) {
         reject(new YtDlpError(ytDlpReason(err), ytDlpExtractor(err)));
         return;
