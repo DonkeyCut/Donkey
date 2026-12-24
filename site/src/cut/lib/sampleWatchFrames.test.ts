@@ -132,10 +132,10 @@ test("the top of the ladder is bounded, and only it walks twice", () => {
   expect(watchGeometry("read").rewalk).toBe(false);
 });
 
-test("a hard cut is reported on the first frame of the new shot, to the millisecond", async () => {
-  // A 60 fps source whose picture turns from black to white at frame 61
-  // (1.0167s). The sweep only says the cut sits between two samples a second
-  // apart; the reported time has to be the frame itself.
+/** A 60 fps source whose picture turns from black to white at frame 61
+ * (1.0167s), read by a decoder that works or by one that only opens in
+ * software. */
+function cutSource(decoder: "working" | "dead") {
   const FPS = 60;
   const CUT_FRAME = 61;
   const shade = (t: number) => (Math.floor(t * FPS + 1e-6) >= CUT_FRAME ? 255 : 0);
@@ -163,17 +163,41 @@ test("a hard cut is reported on the first frame of the new shot, to the millisec
     spyOn(mediaRead, "openMedia").mockReturnValue(input),
     spyOn(mediaRead, "videoTrackOf").mockResolvedValue(track),
     spyOn(raster, "createRasterCanvas").mockImplementation(() => surface() as unknown as raster.RasterSurface),
-    spyOn(mediaRead, "frameSink").mockReturnValue({
-      getCanvas: async (t) => shot(t),
-      async *canvases(start = 0, end = Infinity) {
-        for (let f = Math.floor(start * FPS + 1e-6); f / FPS < end; f++) yield shot(f / FPS);
-      },
-      async *canvasesAtTimestamps(times) {
-        for await (const t of times) yield shot(t);
-      },
+    spyOn(mediaRead, "frameSink").mockImplementation((_track, _size, opts) => {
+      const open = () => {
+        if (decoder === "dead" && !opts?.software) throw new DOMException("Unsupported configuration.", "OperationError");
+      };
+      return {
+        getCanvas: async (t) => {
+          open();
+          return shot(t);
+        },
+        async *canvases(start = 0, end = Infinity) {
+          open();
+          for (let f = Math.floor(start * FPS + 1e-6); f / FPS < end; f++) yield shot(f / FPS);
+        },
+        async *canvasesAtTimestamps(times) {
+          open();
+          for await (const t of times) yield shot(t);
+        },
+      };
     }),
   ];
   restores.push(...spies.map((spy) => () => spy.mockRestore()));
+}
+
+test("a hard cut is reported on the first frame of the new shot, to the millisecond", async () => {
+  // The sweep only says the cut sits between two samples a second apart; the
+  // reported time has to be the frame itself.
+  cutSource("working");
   const result = await sampleWatchFrames("fixture.mp4", { from: 0, to: 3, interval: 1, metadataOnly: true });
+  expect(result.sceneChanges).toEqual([1.017]);
+});
+
+test("a watch reads in software when the decoder will not open", async () => {
+  // The sweep, the probes that narrow the cut and the walk that lands it.
+  cutSource("dead");
+  const result = await sampleWatchFrames("fixture.mp4", { from: 0, to: 3, interval: 1, metadataOnly: true });
+  expect(result.candidates).toBe(3);
   expect(result.sceneChanges).toEqual([1.017]);
 });

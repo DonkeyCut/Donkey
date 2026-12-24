@@ -5,7 +5,7 @@
  * reads use, so a log or HDR source measures as the preview shows it. */
 
 import { baseFrameSink, colorReadAt } from "../baseFrame";
-import { openMedia, UnreadableMediaError, videoTrackOf, type FrameSize } from "../mediaRead";
+import { openMedia, steadyFrames, steadySpan, UnreadableMediaError, videoTrackOf, type FrameSize } from "../mediaRead";
 import { createRasterCanvas, decodeRasterImageUrl } from "../raster";
 import type { WrappedCanvas } from "mediabunny";
 import { CAMERA_LONG_SIDE, cameraPath, grayOf, holdsStill, type CameraPose, type Gray } from "./camera";
@@ -80,10 +80,12 @@ async function withSourceVideo<T>(url: string, fn: (v: SourceVideo) => Promise<T
       first,
       frames: async function* (from, to, size) {
         // A small pool: each frame is read and dropped before the next.
-        for await (const w of baseFrameSink(track, size, reading, { poolSize: 2 }).canvases(from, to)) yield pixelsOf(w);
+        const span = steadySpan((retry) => baseFrameSink(track, size, reading, { poolSize: 2, ...retry }), from, to);
+        for await (const w of span) yield pixelsOf(w);
       },
       framesAt: async function* (times, size) {
-        for await (const w of baseFrameSink(track, size, reading).canvasesAtTimestamps(times)) yield w ? pixelsOf(w) : null;
+        const frames = steadyFrames((retry) => baseFrameSink(track, size, reading, retry), times);
+        for await (const w of frames) yield w ? pixelsOf(w) : null;
       },
     });
   } finally {

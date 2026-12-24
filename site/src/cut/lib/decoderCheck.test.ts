@@ -51,3 +51,17 @@ test("each range the override names is measured on its own", async () => {
   // honors the flag draws full range, and the recipe has to say so.
   expect(await decodePath("webcodecs", true)).toEqual({ kind: "code", drawnMatrix: "bt709", drawnFullRange: true });
 });
+
+test("a route whose decoder will not open is measured in software", async () => {
+  // The reads it describes go on in software too (steadyFrame, mediaRead.ts).
+  clearDecodePaths();
+  setFrameSinkFactory((_track, _size, opts) => {
+    const sink = honoringDecoder(opts);
+    if (opts?.software) return sink as never;
+    const getCanvas = async () => {
+      throw new DOMException("Unsupported configuration.", "OperationError");
+    };
+    return { ...sink, getCanvas } as never;
+  });
+  expect(await decodePath("webcodecs", false)).toEqual({ kind: "code", drawnMatrix: "bt709", drawnFullRange: false });
+});

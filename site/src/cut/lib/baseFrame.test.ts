@@ -1,10 +1,12 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { baseFrameAt, baseFramesAt, rawFrameAt } from "./baseFrame";
+import { baseFrameAt, baseFramesAt, rawFrameAt, toBaseRendering } from "./baseFrame";
 import { registerBlobFile } from "./backend/browser/registry";
+import { requestEdgeFrame } from "./media";
 import { frameAt as readFrameAt, framesAt, setFrameSinkFactory, type FrameSinkOptions } from "./mediaRead";
+import * as raster from "./raster";
 
 // A plain H.264 clip from the starter project's own footage, the kind of file the
 // reported decoder failures came from.
@@ -137,4 +139,26 @@ describe("the other frame reads", () => {
     expect(got).toEqual([0, 1, 2]);
     expect(opened.map((o) => !!o.software)).toEqual([false, true]);
   });
+
+  test("a trim edge reads in software when the decoder will not open", async () => {
+    const opened: FrameSinkOptions[] = [];
+    dyingHardware(0, refused, opened);
+    const encode = spyOn(raster, "rasterCanvasToDataUrl").mockResolvedValue("data:image/jpeg;base64,");
+
+    expect(await requestEdgeFrame("clip:head", url, 1)).toBe("data:image/jpeg;base64,");
+    expect(opened.map((o) => !!o.software)).toEqual([false, true]);
+    encode.mockRestore();
+  });
+});
+
+test("a frame's own recipe converts it the way its drawn matrix alone does", () => {
+  // A raw frame's recipe carries size 0, for the caller to choose the lattice.
+  const drawn = { matrix: "bt2020nc", fullRange: false, drawnMatrix: "bt709", drawnFullRange: false } as const;
+  const recipe = { ...drawn, profile: "hlg", output: "sdr", size: 0 } as const;
+  const px = () => new Uint8ClampedArray([191, 131, 60, 255]);
+
+  const converted = [...toBaseRendering(px(), "hlg", recipe)];
+
+  expect(converted[0]).toBeGreaterThan(0);
+  expect(converted).toEqual([...toBaseRendering(px(), "hlg", { ...drawn })]);
 });

@@ -50,7 +50,7 @@ function conversionFor(profile: SourceProfile, drawn: Partial<DrawnColor> | unde
   const key = `${profile}|${drawnColorKey(drawn)}`;
   let lut = conversions.get(key);
   if (lut === undefined) {
-    lut = buildClipLut({ profile, output: "sdr", size: 17, ...drawn });
+    lut = buildClipLut({ ...drawn, profile, output: "sdr", size: 17 });
     conversions.set(key, lut);
   }
   return lut;

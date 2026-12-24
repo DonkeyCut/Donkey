@@ -681,7 +681,7 @@ export async function steadyFrame(open: OpenSink, time: number): Promise<Wrapped
  * only "Decoding error.", or hand back a frame the canvas cannot draw. The
  * pass then goes on in software from the frame it failed on; a software
  * decoder that fails too ends the read. */
-export async function* steadyFrames(open: OpenSink, times: number[]): AsyncGenerator<WrappedCanvas | null> {
+export async function* steadyFrames(open: OpenSink, times: number[]): AsyncGenerator<WrappedCanvas | null, void> {
   let next = 0;
   try {
     for await (const frame of open().canvasesAtTimestamps(times)) {
@@ -691,6 +691,25 @@ export async function* steadyFrames(open: OpenSink, times: number[]): AsyncGener
   } catch (err) {
     if (!decoderFailed(err)) throw err;
     yield* open({ software: true }).canvasesAtTimestamps(times.slice(next));
+  }
+}
+
+/** Every frame from `from` up to `to`, going on in software after the last
+ * frame read when the machine's decoder fails. */
+export async function* steadySpan(open: OpenSink, from: number, to: number): AsyncGenerator<WrappedCanvas, void> {
+  let last = -Infinity;
+  try {
+    for await (const frame of open().canvases(from, to)) {
+      last = frame.timestamp;
+      yield frame;
+    }
+  } catch (err) {
+    if (!decoderFailed(err)) throw err;
+
+    // A span opens on the frame showing at its start, which the caller has.
+    for await (const frame of open({ software: true }).canvases(Math.max(from, last), to)) {
+      if (frame.timestamp > last) yield frame;
+    }
   }
 }
 

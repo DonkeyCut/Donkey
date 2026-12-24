@@ -35,9 +35,14 @@ import {
   probeMediaColor,
   probeMediaFile,
   readMediaFileSize,
+  steadyFrame,
+  steadyFrames,
+  steadySpan,
   UnreadableMediaError,
   videoTrackOf,
   withMedia,
+  type FrameSize,
+  type FrameSinkOptions,
   type IdleGate,
   type MediaHandle,
   type MediaProbe,
@@ -1825,6 +1830,7 @@ export async function sampleWatchFrames(
     const track = await videoTrackOf(input);
     if (!track) throw new Error("Could not sample the video.");
     const reading = colorReadAt(sourceUrl);
+    const sinkAt = (size: FrameSize) => (retry?: FrameSinkOptions) => baseFrameSink(track, size, reading, retry);
     const from = Math.max(0, opts.from);
     const wanted = opts.to ?? (await input.computeDuration());
     if (opts.to === undefined && !(wanted > 0))
@@ -1887,7 +1893,7 @@ export async function sampleWatchFrames(
     // The timestamp of the first frame in (lo, hi] that differs from `pre`,
     // decoded in order; null when the walk finds none.
     const firstNewFrame = async (lo: number, hi: number, pre: Float32Array): Promise<number | null> => {
-      const walk = baseFrameSink(track, cellSize, reading).canvases(lo, hi + CUT_WALK_EPS);
+      const walk = steadySpan(sinkAt(cellSize), lo, hi + CUT_WALK_EPS);
       try {
         for await (const frame of walk) {
           if (frame.timestamp <= lo - CUT_WALK_EPS) continue;
@@ -1900,12 +1906,12 @@ export async function sampleWatchFrames(
       return null;
     };
     const sigG16At = async (t: number): Promise<Float32Array | null> => {
-      const one = await baseFrameSink(track, cellSize, reading).getCanvas(t);
+      const one = await steadyFrame(sinkAt(cellSize), t);
       return one ? sigG16Of(one.canvas) : null;
     };
 
     // The times are ascending, so the whole span decodes once, in order.
-    const cells = baseFrameSink(track, cellSize, reading).canvasesAtTimestamps(times);
+    const cells = steadyFrames(sinkAt(cellSize), times);
     let paused = false;
     let capped = false;
     try {
@@ -1965,7 +1971,8 @@ export async function sampleWatchFrames(
       const shot = createRasterCanvas(nw, nh);
       const shotCtx = shot.getContext("2d") as CanvasRenderingContext2D | null;
       if (!shotCtx) throw new Error("Could not sample the video.");
-      const walk = baseFrameSink(track, decodeSize(nw, nh), reading).canvasesAtTimestamps(
+      const walk = steadyFrames(
+        sinkAt(decodeSize(nw, nh)),
         keptAll.map((i) => candTimes[i])
       );
       try {
@@ -3248,7 +3255,7 @@ type EdgeRequest = {
  * warm reader. */
 type EdgeReader = {
   reader: MediaHandle;
-  sinkFor: (height: number) => ReturnType<typeof frameSink>;
+  sinkFor: (height: number, retry?: FrameSinkOptions) => ReturnType<typeof frameSink>;
   sinks: Map<number, ReturnType<typeof frameSink>>;
 };
 
@@ -3346,7 +3353,10 @@ function edgeReader(url: string): Promise<EdgeReader> {
     // would otherwise leave a dozen pools behind it.
     const sinks = new Map<number, ReturnType<typeof frameSink>>();
     const reading = colorReadAt(url);
-    const sinkFor = (height: number) => {
+    const sinkFor = (height: number, retry?: FrameSinkOptions) => {
+      // A software retry reads its one frame and goes; the kept sinks stay.
+      if (retry) return baseFrameSink(track, { height }, reading, { lowLatency: true, ...retry });
+
       let sink = sinks.get(height);
       if (sink) {
         sinks.delete(height);
@@ -3415,7 +3425,7 @@ async function pumpEdgeFrames() {
       if (!src) {
         try {
           const { sinkFor } = await edgeReader(req.url);
-          const frame = await sinkFor(req.height).getCanvas(Math.max(0, req.time));
+          const frame = await steadyFrame((retry) => sinkFor(req.height, retry), Math.max(0, req.time));
           if (!frame) throw new Error("No frame at that time.");
           src = await rasterCanvasToDataUrl(frame.canvas, "image/jpeg", 0.92);
           edgeCache.set(req.key, src);

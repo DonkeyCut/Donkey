@@ -18,7 +18,7 @@
  */
 
 import { decodeYcc, type CodeFormat } from "@donkeycut/effects-kit";
-import { frameSink, openMedia, videoTrackOf } from "./mediaRead";
+import { frameSink, openMedia, steadyFrame, videoTrackOf } from "./mediaRead";
 import { ensureProresDecoder } from "./proresDecoder";
 
 /** How a track's frames reach the page: a WebCodecs decoder for H.264 / HEVC
@@ -134,8 +134,8 @@ async function measure(route: "webcodecs" | "prores", fullRange: boolean): Promi
     if (!track) return { kind: "converted" };
     // The fixture is coded limited range; read under a full-range override
     // it shows whether this decoder honors the flag.
-    const sink = frameSink(track, undefined, { colorSpace: decodeOverrideFor(route, fullRange) });
-    const frame = await sink.getCanvas(0);
+    const colorSpace = decodeOverrideFor(route, fullRange);
+    const frame = await steadyFrame((retry) => frameSink(track, undefined, { ...retry, colorSpace }), 0);
     if (!frame) return { kind: "converted" };
     const ctx = frame.canvas.getContext("2d") as CanvasRenderingContext2D | null;
     if (!ctx) return { kind: "converted" };
