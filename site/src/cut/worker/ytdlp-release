@@ -1,0 +1,7 @@
+# The yt-dlp release the Mac app's bundle (scripts/fetch-bundled-tools.sh) and
+# the cloud worker's image (Dockerfile here) both ship, and the sha256 of each
+# one's file from that release's SHA2-256SUMS: yt-dlp_macos for the app, the
+# yt-dlp zipapp for the worker. A bump here is what moves both to a new release.
+YTDLP_VERSION=2026.12.12
+YTDLP_MACOS_SHA256=1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619
+YTDLP_ZIPAPP_SHA256=64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf

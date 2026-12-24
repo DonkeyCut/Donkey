@@ -5,7 +5,7 @@ name: Publish Bundled Tools
 # and the dev script stage the new bundle. This is the ONE place the heavy source build runs — every other
 # build only ever downloads the result, and the app then carries it.
 #
-# Runs on demand, and automatically whenever the tools recipe changes (e.g. a new ffmpeg).
+# Runs on demand, and automatically whenever the tools recipe changes (e.g. a new ffmpeg or yt-dlp).
 
 on:
   workflow_dispatch:
@@ -18,6 +18,7 @@ on:
     paths:
       - scripts/fetch-bundled-tools.sh
       - site/src/cut/worker/ffmpeg-release
+      - site/src/cut/worker/ytdlp-release
       - tools/**
 
 permissions:
@@ -57,7 +58,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: vendor/donkey-tools
-          key: donkey-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch-bundled-tools.sh', 'site/src/cut/worker/ffmpeg-release', 'tools/**') }}
+          key: donkey-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch-bundled-tools.sh', 'site/src/cut/worker/ffmpeg-release', 'site/src/cut/worker/ytdlp-release', 'tools/**') }}
 
       # Import the Developer ID cert into a throwaway keychain and stage the notary API key, so the tools
       # are production-signed + notarized. Absent the secrets this no-ops to ad-hoc signing (still runnable,

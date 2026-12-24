@@ -146,17 +146,29 @@ command -v dylibbundler >/dev/null 2>&1 || brew install dylibbundler >/dev/null 
 build_lgpl_ffmpeg
 
 # --- yt-dlp: official self-contained macOS build (bundles its own Python) ---
-if [ -x "$VENDOR_DIR/yt-dlp" ]; then
+# The release and checksum come from the file the cloud worker's image reads too.
+. "$ROOT_DIR/site/src/cut/worker/ytdlp-release"
+# A vendored copy of another version is replaced, so a bump here reaches the bundle.
+if [ -x "$VENDOR_DIR/yt-dlp" ] \
+  && [ "$("$VENDOR_DIR/yt-dlp" --version 2>/dev/null)" = "$YTDLP_VERSION" ]; then
   ok "yt-dlp (cached)"
 else
-  log "Downloading yt-dlp"
-  if curl -fsSL -o "$VENDOR_DIR/yt-dlp" \
-    "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"; then
-    chmod +x "$VENDOR_DIR/yt-dlp"
-    ok "yt-dlp"
-  else
+  log "Downloading yt-dlp $YTDLP_VERSION"
+  # The old copy goes first, so a failed download leaves the tool missing and the
+  # publish and packaging checks catch it.
+  rm -f "$VENDOR_DIR/yt-dlp"
+  ytdlp_tmp="$(mktemp)"
+  if ! curl -fsSL --retry 5 --retry-all-errors -o "$ytdlp_tmp" \
+    "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION/yt-dlp_macos"; then
     fail "yt-dlp" "download failed"
+  elif ! echo "$YTDLP_MACOS_SHA256  $ytdlp_tmp" | shasum -a 256 -c - >/dev/null; then
+    fail "yt-dlp" "download does not match the checksum in ytdlp-release"
+  else
+    mv "$ytdlp_tmp" "$VENDOR_DIR/yt-dlp"
+    chmod 755 "$VENDOR_DIR/yt-dlp"
+    ok "yt-dlp"
   fi
+  rm -f "$ytdlp_tmp"
 fi
 
 # dylibbundler invalidated each binary's signature when it rewrote install names, and an

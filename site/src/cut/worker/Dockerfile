@@ -24,15 +24,19 @@ RUN . /tmp/ffmpeg-release \
 FROM node:24-trixie-slim
 
 # ffmpeg/ffprobe for the render pipeline, with the runtime halves of the
-# libraries it was built against; python3 runs the yt-dlp zipapp, and
-# libasound2t64 is the ALSA library node-web-audio-api links.
+# libraries it was built against; python3 runs the yt-dlp zipapp, the release
+# ytdlp-release names and checksums, and libasound2t64 is the ALSA library
+# node-web-audio-api links.
 COPY --from=ffmpeg /opt/ffmpeg /opt/ffmpeg
-RUN ln -s /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/ \
+COPY src/cut/worker/ytdlp-release /tmp/ytdlp-release
+RUN . /tmp/ytdlp-release \
+  && ln -s /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/ \
   && apt-get update \
   && apt-get install -y --no-install-recommends python3 ca-certificates curl \
        libx264-164 libx265-215 libvpx9 libmp3lame0 libopus0 libdav1d7 libass9 libgnutls30t64 zlib1g libasound2t64 \
-  && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
-       -o /usr/local/bin/yt-dlp \
+  && curl -fsSL --retry 5 --retry-all-errors -o /usr/local/bin/yt-dlp \
+       "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp" \
+  && echo "${YTDLP_ZIPAPP_SHA256}  /usr/local/bin/yt-dlp" | sha256sum -c - \
   && chmod +x /usr/local/bin/yt-dlp \
   && apt-get purge -y curl \
   && apt-get autoremove -y \
