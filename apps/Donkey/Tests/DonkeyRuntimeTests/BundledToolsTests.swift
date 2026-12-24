@@ -94,6 +94,14 @@ struct BundledToolsTests {
         #expect(try ensureToolsStatus(ytdlpVersion: "2026.08.19") != 0)
     }
 
+    @Test
+    func aToolsReleaseIsNotLatest() throws {
+        // The README installs the app from /releases/latest, so a tools release that GitHub marks
+        // as latest leaves that link without a Donkey.dmg.
+        let create = try publishedReleaseCommand()
+        #expect(create.contains("--latest=false"))
+    }
+
     private static let repoRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // DonkeyRuntimeTests
         .deletingLastPathComponent()  // Tests
@@ -135,5 +143,61 @@ struct BundledToolsTests {
         try process.run()
         process.waitUntilExit()
         return process.terminationStatus
+    }
+
+    /// The `gh release create` line publish-bundled-tools.sh runs. The script works from a copy of
+    /// its own directory layout, with a stub build and a stub `gh` that records its arguments.
+    private func publishedReleaseCommand() throws -> String {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("donkey-publish-test-\(UUID().uuidString)", isDirectory: true)
+        let version = "test-\(UUID().uuidString)"
+        defer {
+            try? files.removeItem(at: root)
+            try? files.removeItem(atPath: "/tmp/donkey-tools-\(version)-arm64.tar.gz")
+        }
+
+        let scripts = root.appendingPathComponent("scripts")
+        let bin = root.appendingPathComponent("bin")
+        let manifest = root.appendingPathComponent(
+            "apps/Donkey/Sources/DonkeyRuntime/Resources/bundled-tools.json")
+        for dir in [scripts, bin, manifest.deletingLastPathComponent()] {
+            try files.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        try "{}".write(to: manifest, atomically: true, encoding: .utf8)
+
+        let publish = scripts.appendingPathComponent("publish-bundled-tools.sh")
+        try files.copyItem(
+            at: Self.repoRoot.appendingPathComponent("scripts/publish-bundled-tools.sh"), to: publish)
+
+        // `gh release view` fails, as it does for a version nobody has published.
+        let log = root.appendingPathComponent("gh.log")
+        let tools = root.appendingPathComponent("vendor/donkey-tools").path
+        let stubs = [
+            scripts.appendingPathComponent("fetch-bundled-tools.sh"):
+                "mkdir -p '\(tools)' && cd '\(tools)' && touch ffmpeg ffprobe yt-dlp && chmod 755 *",
+            bin.appendingPathComponent("gh"):
+                "echo \"$*\" >> '\(log.path)'\n[ \"$2\" != view ]",
+        ]
+        for (stub, body) in stubs {
+            try "#!/bin/sh\n\(body)\n".write(to: stub, atomically: true, encoding: .utf8)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        }
+
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = "\(bin.path):/usr/bin:/bin"
+        environment["DONKEY_TOOLS_SIGN_IDENTITY"] = "-"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = [publish.path, version]
+        process.environment = environment
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+
+        let calls = try String(contentsOf: log, encoding: .utf8).split(separator: "\n")
+        return String(try #require(calls.first { $0.hasPrefix("release create") }))
     }
 }
