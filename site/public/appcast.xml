@@ -6,16 +6,16 @@
     <description>Donkey macOS app updates.</description>
     <language>en</language>
     <item>
-      <title>Version 0.1.303</title>
-      <sparkle:releaseNotesLink>https://github.com/DonkeyCut/Donkey/releases/tag/v0.1.303</sparkle:releaseNotesLink>
-      <pubDate>Thu, 24 Dec 2026 07:32:45 GMT</pubDate>
+      <title>Version 0.1.304</title>
+      <sparkle:releaseNotesLink>https://github.com/DonkeyCut/Donkey/releases/tag/v0.1.304</sparkle:releaseNotesLink>
+      <pubDate>Thu, 24 Dec 2026 07:58:03 GMT</pubDate>
       <enclosure
-        url="https://github.com/DonkeyCut/Donkey/releases/download/v0.1.303/Donkey.dmg"
-        sparkle:version="683"
-        sparkle:shortVersionString="0.1.303"
+        url="https://github.com/DonkeyCut/Donkey/releases/download/v0.1.304/Donkey.dmg"
+        sparkle:version="684"
+        sparkle:shortVersionString="0.1.304"
         sparkle:minimumSystemVersion="14.0"
-        sparkle:edSignature="goV5MoLpQCwWO9ROzh7ycZ6zhoOkq/3iwKhPuryKyo75oS3wnbl4qqXVmM5wvA6oaV9zrVCuRDrl0+Su+f1LCg=="
-        length="98415386"
+        sparkle:edSignature="bnYRqVuOsGrBi8YlhzBklcyujBE+JwQaLF8u7Am2SwvR+4JM6sykWxfVwYKLPJSIO2D+HBiob4UDUULCTqJBCQ=="
+        length="98415656"
         type="application/x-apple-diskimage" />
     </item>
   </channel>
