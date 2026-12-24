@@ -110,8 +110,10 @@ PY
 
 echo "==> Publishing to GitHub release $TAG ($REPO)"
 if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+  # The README installs the app from /releases/latest, so only an app release takes that spot.
   gh release create "$TAG" --repo "$REPO" --title "$TAG" \
-    --notes "Prebuilt Donkey CLI tools ($ARCH) — $VERSION."
+    --notes "Prebuilt Donkey CLI tools ($ARCH) — $VERSION." \
+    --latest=false
 fi
 # No --clobber: choose_immutable_version guaranteed this asset isn't published yet, so this only ever
 # uploads fresh bytes and never overwrites a version a shipped app already pinned.
