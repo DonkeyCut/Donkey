@@ -825,14 +825,27 @@ function isYouTube(url: string): boolean {
   }
 }
 
+// The variables yt-dlp gets alongside a runtime: where its tools, config and
+// cache are, and how to reach the network. yt-dlp hands its environment on to
+// the runtime, which runs the player code YouTube serves, and the worker's own
+// environment holds the database and storage keys.
+const RUNTIME_ENV = [
+  "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+  "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+  "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+  "SSL_CERT_FILE", "SSL_CERT_DIR",
+];
+
 /** The runtime already running this code, named the way yt-dlp takes it: Node
  * on the render worker, Bun in the Mac's engine. The engine is a compiled Bun
- * executable, which acts as plain `bun` when BUN_BE_BUN is set. */
-function jsRuntime(): { args: string[]; env: Record<string, string> } {
+ * executable, which acts as plain `bun` when BUN_BE_BUN is set. `env` is the
+ * whole environment of a yt-dlp run that has the runtime. */
+function jsRuntime(): { args: string[]; env: NodeJS.ProcessEnv } {
   const bun = Boolean(process.versions.bun);
+  const kept = Object.entries(process.env).filter(([name]) => RUNTIME_ENV.includes(name));
   return {
     args: ["--js-runtimes", `${bun ? "bun" : "node"}:${process.execPath}`],
-    env: bun ? { BUN_BE_BUN: "1" } : {},
+    env: { ...Object.fromEntries(kept), NODE_ENV: process.env.NODE_ENV, ...(bun ? { BUN_BE_BUN: "1" } : {}) },
   };
 }
 
@@ -1022,7 +1035,7 @@ function ytDlpJson(
   return new Promise((resolve, reject) => {
     const js = runtime ? jsRuntime() : null;
     const p = spawn(bin, ["--no-playlist", "--no-progress", ...(js?.args ?? []), ...args], {
-      env: { ...process.env, ...js?.env },
+      env: js?.env ?? process.env,
     });
     const timer = setTimeout(() => {
       p.kill("SIGKILL");

@@ -140,6 +140,24 @@ suite("the JavaScript runtime YouTube's challenge needs", () => {
     });
   });
 
+  test("yt-dlp gets none of this process's secrets with it", async () => {
+    const refuse = `case "$*" in *--js-runtimes*) [ -n "$CUT_RUNNER_SECRET" ];; *) false;; esac`;
+    const oldSecret = process.env.CUT_RUNNER_SECRET;
+    process.env.CUT_RUNNER_SECRET = "fixture";
+    try {
+      await withYtDlp(refuse, "ERROR: [youtube] fixture: saw the secret", (runs, files) => {
+        expect(files).toBe(1);
+        expect(runs.map((run) => run.includes(flag))).toEqual([true, true]);
+      });
+    } finally {
+      if (oldSecret === undefined) {
+        delete process.env.CUT_RUNNER_SECRET;
+      } else {
+        process.env.CUT_RUNNER_SECRET = oldSecret;
+      }
+    }
+  });
+
   test("a yt-dlp from before the option runs without it", async () => {
     const refuse = `case "$*" in *--js-runtimes*) true;; *) false;; esac`;
     await withYtDlp(refuse, "yt-dlp: error: no such option: --js-runtimes", (runs, files) => {

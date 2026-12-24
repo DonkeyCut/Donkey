@@ -80,7 +80,11 @@ export function SharedLibraryView() {
         <span className="text-xs text-muted-foreground">{data?.kind === "asset" ? t("viewOnlyAsset") : t("viewOnly")}</span>
       </header>
       {query.isPending ? <div role="status" className="grid min-h-64 place-items-center"><Loader2 aria-label={t("loading")} className="size-5 animate-spin" /></div>
-        : unverified ? <div className="grid min-h-64 place-items-center"><ConfirmShareEmail /></div>
+        : unverified ? <div className="flex min-h-64 flex-col items-center justify-center gap-4">
+          <ConfirmShareEmail />
+          {/* The invite may name another address, which only another account opens. */}
+          <Link href={authHrefFor("/sign-in", href(folder, offset))} className={buttonVariants({ variant: "outline" })}>{t("signIn")}</Link>
+        </div>
         : query.isError ? <div className="flex min-h-64 flex-col items-center justify-center gap-4 text-center">
           <p role="alert" className="text-sm text-muted-foreground">{status === 401 ? t("signInToView") : status === 403 ? t("noAccess") : status === 404 ? t("gone") : t("loadFailed")}</p>
           {status === 401 || status === 403
