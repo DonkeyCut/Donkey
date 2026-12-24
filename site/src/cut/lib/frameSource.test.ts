@@ -53,7 +53,12 @@ const videoTrackOf = (async (input: FakeInput) => {
 
 /** Every walk a fake sink was asked for, with the address it reads and the
  * height it decodes at. */
-const sinkWalks: { url: string; from: number; height: number }[] = [];
+const sinkWalks: { url: string; from: number; height: number; software: boolean }[] = [];
+/** Whether the decoder a walk or a single read opens will die under it. */
+let dies: (software: boolean) => boolean = () => false;
+const openDecoder = (software: boolean) => {
+  if (dies(software)) throw new DOMException("Unsupported configuration.", "OperationError");
+};
 /** Hold every walk on sinks of this height until released, to stand in for a
  * decoder that cannot keep up with the pointer. */
 let stall: { height: number; promise: Promise<void> } | null = null;
@@ -62,9 +67,10 @@ const frame = (track: FakeTrack, timestamp: number) => ({
   timestamp,
   duration: 1 / 30,
 });
-const frameSink = ((track: FakeTrack, size?: { height?: number }) => ({
+const frameSink = ((track: FakeTrack, size?: { height?: number }, opts?: { software?: boolean }) => ({
   async *canvases(from: number) {
-    sinkWalks.push({ url: track.url, from, height: size?.height ?? 0 });
+    sinkWalks.push({ url: track.url, from, height: size?.height ?? 0, software: !!opts?.software });
+    openDecoder(!!opts?.software);
     if (stall && size?.height === stall.height) await stall.promise;
     for (let i = 0; ; i++) {
       const timestamp = from + i / 30;
@@ -73,9 +79,11 @@ const frameSink = ((track: FakeTrack, size?: { height?: number }) => ({
     }
   },
   async getCanvas(t: number) {
+    openDecoder(!!opts?.software);
     return frame(track, t);
   },
   async *canvasesAtTimestamps(asks: number[]) {
+    openDecoder(!!opts?.software);
     for (const t of asks) yield frame(track, t);
   },
 })) as never;
@@ -117,6 +125,15 @@ const unopenable: MediaAsset[] = [];
 await stubModule<typeof import("./mediaProxy")>("./mediaProxy", import.meta.url, {
   proxyUnreadable: (async (a: MediaAsset) => {
     unopenable.push(a);
+  }) as never,
+});
+
+/** Streams a reader handed to a compat proxy. */
+const handedOff: { id: string; cover: string }[] = [];
+await stubModule<typeof import("./media")>("./media", import.meta.url, {
+  coverRefused: ((a: MediaAsset, cover: string) => {
+    handedOff.push({ id: a.id, cover });
+    return true;
   }) as never,
 });
 
@@ -1014,5 +1031,134 @@ describe("ClipFrameSource backward walk", () => {
     expect(a.debugState().back).not.toBeNull();
     expect(b.debugState().back).not.toBeNull();
     pool.closeAll();
+  });
+});
+
+describe("ClipFrameSource whose decoder dies", () => {
+  const hardwareRefuses = (software: boolean) => !software;
+  beforeEach(() => {
+    inputs.length = 0;
+    sinkWalks.length = 0;
+    handedOff.length = 0;
+    gates.clear();
+    stall = null;
+  });
+  afterEach(() => {
+    dies = () => false;
+  });
+
+  /** A source read by an editor that asks again on every repaint, the way the
+   * paused preview does. */
+  const shown = (id: string, t: number, backward = false) => {
+    let asks = 0;
+    const src: InstanceType<typeof ClipFrameSource> = new ClipFrameSource(asset(id), 360, () => {
+      asks++;
+      void Promise.resolve().then(() => src.want(t, false, backward));
+    });
+    return { src, asks: () => asks };
+  };
+
+  test("a play goes on in software once hardware has died twice", async () => {
+    dies = hardwareRefuses;
+    const src = new ClipFrameSource(asset("refused-play"), 360);
+    for (let tick = 0; tick < 4; tick++) {
+      src.want(0.1, true);
+      await settle();
+    }
+
+    expect(src.frameAt(0.1)).not.toBeNull();
+    expect(sinkWalks.map((w) => w.software)).toEqual([false, false, true]);
+    expect(handedOff).toEqual([]);
+    src.close();
+  });
+
+  test("a paused reader lands its frame without another ask", async () => {
+    dies = hardwareRefuses;
+    const { src } = shown("refused-seek", 4);
+    src.want(4, false);
+    await settle();
+
+    expect(src.hasExact(4)).toBe(true);
+    expect(sinkWalks.at(-1)!.software).toBe(true);
+    src.close();
+  });
+
+  test("a backward drag lands its window in software", async () => {
+    dies = hardwareRefuses;
+    const { src } = shown("refused-back", 5, true);
+    src.want(5, false, true);
+    await settle();
+
+    expect(src.hasExact(5)).toBe(true);
+    expect(sinkWalks.at(-1)!.software).toBe(true);
+    src.close();
+  });
+
+  test("a decoder lost once is opened again on hardware", async () => {
+    let left = 1;
+    dies = (software) => !software && left-- > 0;
+    const src = new ClipFrameSource(asset("lost-once"), 360);
+    for (let tick = 0; tick < 3; tick++) {
+      src.want(0.1, true);
+      await settle();
+    }
+
+    expect(src.frameAt(0.1)).not.toBeNull();
+    expect(sinkWalks.map((w) => w.software)).toEqual([false, false]);
+    src.close();
+  });
+
+  test("the next clip of the same file starts in software", async () => {
+    dies = hardwareRefuses;
+    const first = new ClipFrameSource(asset("refused-shared"), 360);
+    for (let tick = 0; tick < 3; tick++) {
+      first.want(0.1, true);
+      await settle();
+    }
+    sinkWalks.length = 0;
+
+    const signed = { ...asset("refused-shared"), url: `${asset("refused-shared").url}?signature=2` };
+    const second = new ClipFrameSource(signed, 360);
+    second.want(2, true);
+    await settle();
+
+    expect(second.frameAt(2)).not.toBeNull();
+    expect(sinkWalks.map((w) => w.software)).toEqual([true]);
+    first.close();
+    second.close();
+  });
+
+  test("a stream software refuses too goes to a compat proxy, and the reader rests", async () => {
+    dies = () => true;
+    const { src, asks } = shown("refused-all", 4);
+    src.want(4, false);
+    await settle();
+
+    expect(handedOff[0]).toEqual({ id: "refused-all", cover: "video" });
+    // A parked playhead over a stream nothing here plays goes quiet.
+    const walks = sinkWalks.length;
+    const asked = asks();
+    await settle();
+    expect(sinkWalks.length).toBe(walks);
+    expect(asks()).toBe(asked);
+    expect(walks).toBeLessThanOrEqual(6);
+    src.close();
+  });
+
+  test("a failure that is not the decoder's stays on hardware", async () => {
+    let left = 3;
+    const src = new ClipFrameSource(asset("network-gone"), 360);
+    dies = () => {
+      if (left-- > 0) throw new Error("network gone");
+      return false;
+    };
+    for (let tick = 0; tick < 5; tick++) {
+      src.want(0.1, true);
+      await settle();
+    }
+
+    expect(src.frameAt(0.1)).not.toBeNull();
+    expect(sinkWalks.every((w) => !w.software)).toBe(true);
+    src.close();
   });
 });

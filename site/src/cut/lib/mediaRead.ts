@@ -659,7 +659,8 @@ function fromFirstFrame(track: InputVideoTrack, sink: FrameCanvasSink): FrameCan
 // frame is "broken").
 const DECODER_FAILURES = new Set(["EncodingError", "OperationError", "InvalidStateError"]);
 
-const decoderFailed = (err: unknown) => err instanceof DOMException && DECODER_FAILURES.has(err.name);
+/** Whether `err` is a decoder failing, which another decoder may get past. */
+export const decoderFailed = (err: unknown) => err instanceof DOMException && DECODER_FAILURES.has(err.name);
 
 /** Opens a read's sink, with the options a second try adds. */
 type OpenSink = (retry?: Pick<FrameSinkOptions, "software">) => FrameCanvasSink;

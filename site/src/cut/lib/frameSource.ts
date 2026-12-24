@@ -27,6 +27,7 @@ import type { Retime } from "@donkeycut/effects-kit";
 
 import type { InputVideoTrack, WrappedCanvas } from "mediabunny";
 import {
+  decoderFailed,
   frameSink,
   keyframeTimeAt,
   openMediaShared,
@@ -37,6 +38,7 @@ import {
 import { allowance, canvasBytes, decodedFrameBytes, holdMemory, memoryCeiling, memoryTotal } from "./memoryBudget";
 import { meterPull, meterSource, meterWalk } from "./perfTrace";
 import { drawBlock } from "./blockSource";
+import { hardwareLanded, hardwareLost, readsInSoftware } from "./decoderLoss";
 import { colorRead, fileAt, type ColorRead, type ReadFile } from "./sourceColor";
 import { previewUrl, type MediaAsset } from "./types";
 
@@ -369,11 +371,16 @@ export interface SourceFrame {
 }
 
 /** The stack a frame was decoded on: which of the asset's files, the tag its
- * sink read it under, and the asset record the stack opened with. */
+ * sink read it under, the asset record the stack opened with, and which
+ * decoder it asks for. */
 interface DecodedAs {
   file: ReadFile;
   colorSpace: VideoColorSpaceInit | undefined;
   asset: MediaAsset;
+  /** The file's address without the query a signed link re-mints: what its
+   * decoder's losses are kept under (decoderLoss.ts). */
+  address: string;
+  software: boolean;
 }
 
 /** A decoded canvas as the rings hold it, tagged with the stack it came off. */
@@ -385,6 +392,10 @@ const tagged = (c: WrappedCanvas, as: DecodedAs | null): HeldCanvas => {
   (c as HeldCanvas).as = as;
   return c;
 };
+
+/** A preview sink on `track`, `height` tall, read the way `as` says. */
+const sinkOf = (track: InputVideoTrack, height: number, poolSize: number, as: DecodedAs): FrameCanvasSink =>
+  frameSink(track, { height }, { poolSize, lowLatency: true, colorSpace: as.colorSpace, software: as.software });
 
 /** What the ring stores: a frame and the stretch of source it stands for. */
 export interface Timed {
@@ -792,7 +803,8 @@ export class ClipFrameSource {
 
   /** The stack a reader opened now would be: this address, read this way. */
   private stackNow(): DecodedAs {
-    return { file: this.file, colorSpace: this.decodeColorSpace, asset: this.asset };
+    const address = this.url.split("?")[0];
+    return { file: this.file, colorSpace: this.decodeColorSpace, asset: this.asset, address, software: readsInSoftware(address) };
   }
 
   /** How frames decoded on `as` are read. The asset's live record decides
@@ -890,6 +902,7 @@ export class ClipFrameSource {
         : null,
       touched: this.touched,
       suspended: this.asleep,
+      software: this.decodedAs?.software ?? false,
       keptMb: +(this.keptPixels * 4e-6).toFixed(1),
       nextPendingMs: this.nextStartedAt ? Math.round(performance.now() - this.nextStartedAt) : 0,
     };
@@ -1184,11 +1197,7 @@ export class ClipFrameSource {
           if (!this.proxyFailed()) this.fail();
           return;
         }
-        const sink = frameSink(
-          track,
-          { height: this.height },
-          { poolSize: POOL, lowLatency: true, colorSpace: as.colorSpace }
-        );
+        const sink = sinkOf(track, this.height, POOL, as);
         // The new stack installs first, so a walk starting this instant is
         // already on it; the walk still running was on the old one and ends
         // now. Its frames stay: the old sink has stopped cycling its
@@ -1301,11 +1310,7 @@ export class ClipFrameSource {
         // Height alone: the sink keeps the source's aspect and applies the
         // file's rotation, so a phone clip arrives upright at preview size and
         // no caller has to know it was ever sideways.
-        this.sink = frameSink(
-          track,
-          { height: this.height },
-          { poolSize: POOL, lowLatency: true, colorSpace: as.colorSpace }
-        );
+        this.sink = sinkOf(track, this.height, POOL, as);
         this.decodedAs = as;
         // A clean open ends any failure streak: the next outage starts from
         // the quick retries again.
@@ -1349,6 +1354,60 @@ export class ClipFrameSource {
       }
     })();
     return this.opening;
+  }
+
+  /**
+   * The sink the next walk reads, on the decoder the file is read with now.
+   *
+   * A walk opens its own decoder, so a file that has moved between hardware
+   * and software since the last one only needs a sink that asks for the other.
+   * The sink it replaces stops cycling its canvases, so the frames held off it
+   * stand until the walk's own arrive.
+   */
+  private sinkNow(): FrameCanvasSink | null {
+    const as = this.decodedAs;
+    if (!this.track || !this.sink || !as) return null;
+
+    const software = readsInSoftware(as.address);
+    if (software !== as.software) {
+      poolLog(`decode ${this.asset.fileName} in ${software ? "software" : "hardware"}`);
+      this.decodedAs = { ...as, software };
+      this.sink = sinkOf(this.track, this.height, POOL, this.decodedAs);
+    }
+    return this.sink;
+  }
+
+  /**
+   * The decoder under a walk died.
+   *
+   * On hardware, the next walk decides what to read with (decoderLoss.ts), and
+   * the nudge is what sends a paused reader's ask to it. Software failing too
+   * means no decoder here plays the stream: a compat proxy carries it, and the
+   * walks until that lands are paced like any that fail.
+   */
+  private decoderDied(err: unknown, as: DecodedAs | null): void {
+    if (this.closed || !as || !decoderFailed(err)) return;
+
+    if (!as.software) {
+      hardwareLost(as.address);
+      this.onFrame();
+      return;
+    }
+    this.walkFailed();
+    void import("./media").then((m) => m.coverRefused(as.asset, "video", err));
+  }
+
+  private walkFailed(): void {
+    this.failedAt = performance.now();
+    this.failStreak++;
+    this.failedFor = this.walkFor;
+    // A walk that died is the aim disproved. Aiming ahead is a bet that a walk
+    // sent past the reader will land there in time; one that just died at that
+    // anchor has settled the bet, and taking it again sends every replacement
+    // into the same place. Measured on a file whose last second reads back
+    // empty, that was a walk per tick, each leaping to the same dead spot,
+    // until the reader itself arrived there.
+    this.hopping = false;
   }
 
   private stopStream(): void {
@@ -1471,10 +1530,12 @@ export class ClipFrameSource {
     // A drain still letting go of a replaced walk holds the pull loop; the new
     // walk starts once it has.
     await this.drainRun;
-    if (this.closed || !this.sink || this.stream) return;
+    if (this.closed || this.stream) return;
     // The read may have been overtaken while the file was opening.
     if (Math.abs(this.streamFrom - from) > SAME) return;
-    this.stream = this.sink.canvases(Math.max(0, from));
+    const sink = this.sinkNow();
+    if (!sink) return;
+    this.stream = sink.canvases(Math.max(0, from));
     this.streamAs = this.decodedAs;
     void this.drain(from);
   }
@@ -1492,8 +1553,9 @@ export class ClipFrameSource {
     const kt = await keyframeTimeAt(this.track, Math.max(0, t)).catch(() => null);
     if (kt === null || this.closed) return;
     if (this.ring.between(kt, t) > 0) return;
+    const sink = this.sinkNow();
     const as = this.decodedAs;
-    const c = await this.sink.getCanvas(kt).catch(() => null);
+    const c = await sink?.getCanvas(kt).catch(() => null);
     if (!c || this.closed) return;
     this.ring.push(tagged(c, as));
     this.onFrame();
@@ -1621,13 +1683,10 @@ export class ClipFrameSource {
       // over that prefix goes out from `backSpread` if the pointer gets there
       // before the windows do.
       if (b.prefix?.kt !== kt) b.prefix = start - kt > 2 * dt ? { kt, to: start - dt } : null;
-      if (!this.backSink) {
+      if (!this.sinkNow() || !this.decodedAs) return;
+      if (!this.backSink || this.backAs?.software !== this.decodedAs.software) {
         this.backAs = this.decodedAs;
-        this.backSink = frameSink(
-          this.track,
-          { height: this.height },
-          { poolSize: BACK_POOL, lowLatency: true, colorSpace: this.backAs?.colorSpace }
-        );
+        this.backSink = sinkOf(this.track, this.height, BACK_POOL, this.backAs);
       }
       const as = this.backAs;
       const stream = this.backSink.canvases(start);
@@ -1655,8 +1714,10 @@ export class ClipFrameSource {
         `back fill ${this.asset.fileName} ${start.toFixed(2)}-${top.toFixed(2)} (kf ${kt.toFixed(2)}) ` +
           `landed ${b.landed} in ${Math.round(performance.now() - sentAt)}ms`
       );
-    } catch {
-      if (this.back === b) this.dropBack();
+    } catch (err) {
+      if (this.back !== b) return;
+      this.dropBack();
+      this.decoderDied(err, this.backAs);
     }
   }
 
@@ -1671,13 +1732,10 @@ export class ClipFrameSource {
     if (n <= 0) return;
     const step = n > 1 ? (to - from) / (n - 1) : 0;
     const asks = Array.from({ length: n }, (_, i) => from + i * step);
-    if (!this.backCoarseSink) {
+    if (!this.sinkNow() || !this.decodedAs) return;
+    if (!this.backCoarseSink || this.backCoarseAs?.software !== this.decodedAs.software) {
       this.backCoarseAs = this.decodedAs;
-      this.backCoarseSink = frameSink(
-        this.track,
-        { height: Math.max(180, Math.round(this.height / 2)) },
-        { poolSize: BACK_COARSE_POOL, lowLatency: true, colorSpace: this.backCoarseAs?.colorSpace }
-      );
+      this.backCoarseSink = sinkOf(this.track, Math.max(180, Math.round(this.height / 2)), BACK_COARSE_POOL, this.backCoarseAs);
     }
     const as = this.backCoarseAs;
     const stream = this.backCoarseSink.canvasesAtTimestamps(asks);
@@ -1710,10 +1768,12 @@ export class ClipFrameSource {
     // every later drain with "already pulling". The flag remembers that the
     // run is over so the assignment is undone, whichever order they land in.
     let ended = false;
+    let pulling: AsyncGenerator<WrappedCanvas, void, unknown> | null = null;
     this.drainRun = (async () => {
       try {
         for (;;) {
           const stream: AsyncGenerator<WrappedCanvas, void, unknown> | null = this.stream;
+          pulling = stream;
           if (!stream || this.closed) break;
           // Stop at the lookahead, and stop early once the walk's own frames at
           // or past `t` fill the ring — pushing another would drop one that is
@@ -1767,17 +1827,7 @@ export class ClipFrameSource {
               // over.
               this.failStreak = 0;
             } else {
-              this.failedAt = performance.now();
-              this.failStreak++;
-              this.failedFor = this.walkFor;
-              // A walk that died is the aim disproved. Aiming ahead is a bet
-              // that a walk sent past the reader will land there in time; one
-              // that just died at that anchor has settled the bet, and taking
-              // it again sends every replacement into the same place. Measured
-              // on a file whose last second reads back empty, that was a walk
-              // per tick, each leaping to the same dead spot, until the reader
-              // itself arrived there.
-              this.hopping = false;
+              this.walkFailed();
             }
             break;
           }
@@ -1786,6 +1836,7 @@ export class ClipFrameSource {
           if (this.walkFirst) {
             this.walkFirst = false;
             this.hopping = false;
+            if (this.streamAs && !this.streamAs.software) hardwareLanded(this.streamAs.address);
             // The streak counts walks that ended without getting there, and a
             // frame landing is not one of them getting there: a walk that
             // lands frames and then stops short has still failed. Cleared
@@ -1812,8 +1863,11 @@ export class ClipFrameSource {
           this.ring.push(tagged(value, this.streamAs));
           this.onFrame();
         }
-      } catch {
+      } catch (err) {
+        // A walk already replaced has no say in how the next one reads.
+        const current = pulling !== null && this.stream === pulling;
         this.stopStream();
+        if (current) this.decoderDied(err, this.streamAs);
       } finally {
         ended = true;
         this.drainRun = null;
@@ -1869,6 +1923,8 @@ export class ClipFrameSource {
         if (this.closed) break;
         // Playback took over while this ask waited; its walk owns the stream.
         if (this.stream || this.backOwns) break;
+        const sink = this.sinkNow();
+        if (!sink) break;
         this.streamDone = false;
         this.streamFrom = t;
         this.streamTail = t;
@@ -1879,7 +1935,7 @@ export class ClipFrameSource {
         this.walkFirst = true;
         this.hopping = false;
         this.walkFor = t;
-        this.stream = this.sink.canvases(Math.max(0, t));
+        this.stream = sink.canvases(Math.max(0, t));
         this.streamAs = this.decodedAs;
         await this.drain(t);
         // The walk ended before it reached the ask. Whatever ended it — bytes

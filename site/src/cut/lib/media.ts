@@ -2285,7 +2285,7 @@ function decodeRefused(err: unknown): boolean {
  * file's own: the stream already reads from a compat proxy, or failed here
  * before.
  */
-function coverRefused(asset: MediaAsset, cover: CompatCover, err: unknown): boolean {
+export function coverRefused(asset: MediaAsset, cover: CompatCover, err: unknown): boolean {
   if (frameSinkIsCustom() || !decodeRefused(err)) return false;
   const live = liveAsset(asset.id) ?? asset;
   if (live.proxy && compatCovers(live.proxy.fileName, cover)) return false;
