@@ -17,10 +17,11 @@ await stubModule<typeof import("./mediaRead")>("./mediaRead", import.meta.url, {
     throw new DOMException("Decoding error. (malformed stream: mpa: invalid packet length)", "EncodingError");
   }) as never,
 });
+let stripError = (): Error => new UserError("media_no_readable_video", "This file has no readable video.");
 await stubModule<typeof import("./baseFrame")>("./baseFrame", import.meta.url, {
   // eslint-disable-next-line require-yield
   baseFramesAt: async function* () {
-    throw new UserError("media_no_readable_video", "This file has no readable video.");
+    throw stripError();
   },
 });
 // Each proxy ask, with the cover the asset needed when it was made.
@@ -67,6 +68,24 @@ describe("a stream this page cannot decode", () => {
     expect(asks.at(-1)).toBe("v1:video");
     expect(reports).toEqual([]);
     expect(stripFailedFor("v1")).toBe(false);
+  });
+
+  test("a filmstrip whose decoder refuses to open asks for a compat proxy", async () => {
+    // Chrome naming a decoder that failed to initialize, after the software retry.
+    stripError = () =>
+      new DOMException(
+        "Unsupported configuration. Check isConfigSupported() prior to calling configure().",
+        "OperationError"
+      );
+    const recap = asset({ id: "v2", peaks: [] });
+    useEditor.setState({ projectId: "p1", readOnly: false, playing: false, assets: [recap] });
+
+    await enrichAsset(recap);
+    await Promise.resolve();
+
+    expect(asks.at(-1)).toBe("v2:video");
+    expect(reports).toEqual([]);
+    expect(stripFailedFor("v2")).toBe(false);
   });
 
   test("a waveform whose decoder fails asks for a compat proxy, once", async () => {

@@ -46,6 +46,26 @@ describe("baseFramesAt", () => {
     expect(opened.map((o) => !!o.software)).toEqual([false, true]);
   });
 
+  test("a decoder that refuses to open goes on in software from the first frame", async () => {
+    const opened: FrameSinkOptions[] = [];
+    // Chrome's decoder failing to initialize on a config isConfigSupported passed.
+    dyingHardware(
+      0,
+      () =>
+        new DOMException(
+          "Unsupported configuration. Check isConfigSupported() prior to calling configure().",
+          "OperationError"
+        ),
+      opened
+    );
+
+    const got: number[] = [];
+    for await (const frame of baseFramesAt(url, [0, 1, 2])) got.push(frame!.timestamp);
+
+    expect(got).toEqual([0, 1, 2]);
+    expect(opened.map((o) => !!o.software)).toEqual([false, true]);
+  });
+
   test("a decoded frame the canvas cannot draw goes on in software", async () => {
     const opened: FrameSinkOptions[] = [];
     // Firefox's readback of a hardware frame: Passed-in video frame is "broken".

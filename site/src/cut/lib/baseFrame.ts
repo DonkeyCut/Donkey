@@ -187,10 +187,11 @@ export async function rawFrameAt(master: string, time: number, size: FrameSize):
   }
 }
 
-// The DOMException names of a decoder that failed on its input, and of a
-// decoded frame the canvas cannot read back (Firefox: Passed-in video frame
-// is "broken").
-const DECODER_FAILURES = new Set(["EncodingError", "InvalidStateError"]);
+// The DOMException names of a decoder that failed on its input, of one that
+// could not open (Chrome: OperationError, "Unsupported configuration."), and
+// of a decoded frame the canvas cannot read back (Firefox: Passed-in video
+// frame is "broken").
+const DECODER_FAILURES = new Set(["EncodingError", "OperationError", "InvalidStateError"]);
 
 const decoderFailed = (err: unknown) => err instanceof DOMException && DECODER_FAILURES.has(err.name);
 

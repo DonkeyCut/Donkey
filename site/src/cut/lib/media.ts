@@ -2249,8 +2249,9 @@ function readFailed(asset: MediaAsset, what: string, err: unknown, subject = ass
 }
 
 // The DOMException names WebCodecs gives a decoder that refused its input: a
-// config it cannot open, or packets it failed on.
-const DECODER_REFUSALS = new Set(["EncodingError", "NotSupportedError"]);
+// config it cannot open (OperationError in Chrome, even for one
+// isConfigSupported passed), or packets it failed on.
+const DECODER_REFUSALS = new Set(["EncodingError", "NotSupportedError", "OperationError"]);
 
 // The DOMException name a canvas gives a decoded frame it cannot read back:
 // Firefox's `Passed-in video frame is "broken"`.
