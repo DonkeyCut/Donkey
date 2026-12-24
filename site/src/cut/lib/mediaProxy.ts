@@ -188,6 +188,8 @@ export async function ensureProxy(
         return;
       }
       const proxyUrl = await storedMediaUrl(projectId, landed.fileName, backend);
+      // It takes the slot of a proxy this page had set aside.
+      releaseProxyHold(asset.id);
       useEditor.getState().setAssetProxy(asset.id, { fileName: landed.fileName, sizeBytes: landed.sizeBytes }, proxyUrl);
       jobs.set(asset.id, null);
       // The strip and the waveform of a stream this page could not read
@@ -285,6 +287,20 @@ export async function proxyUnreadable(asset: MediaAsset, backend: CutBackend = g
   }
   const now = stillOpen() ? useEditor.getState().assets.find((a) => a.id === asset.id) : undefined;
   if (now) await ensureProxy(projectId, now, backend);
+}
+
+/**
+ * The asset's proxy opens, and every decoder here failed on it. This page plays
+ * the master for the session; the proxy stays on the doc for the viewers who
+ * can play it.
+ */
+export function proxyUndecodable(asset: MediaAsset): void {
+  const s = useEditor.getState();
+  const live = s.assets.find((a) => a.id === asset.id);
+  // Dropped or replaced since the reader tried it.
+  if (!live?.proxyUrl || live.proxyUrl !== asset.proxyUrl) return;
+
+  s.holdProxyOff(asset.id);
 }
 
 /** True when the proxy's file reads but this page has no decoder for its

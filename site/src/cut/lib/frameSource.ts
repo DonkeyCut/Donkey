@@ -31,6 +31,7 @@ import {
   frameSink,
   keyframeTimeAt,
   openMediaShared,
+  softwareDecodes,
   videoTrackOf,
   type FrameCanvasSink,
   type MediaHandle,
@@ -39,6 +40,7 @@ import { allowance, canvasBytes, decodedFrameBytes, holdMemory, memoryCeiling, m
 import { meterPull, meterSource, meterWalk } from "./perfTrace";
 import { drawBlock } from "./blockSource";
 import { hardwareLanded, hardwareLost, readsInSoftware } from "./decoderLoss";
+import { compatCoverOf } from "./proxyNames";
 import { colorRead, fileAt, type ColorRead, type ReadFile } from "./sourceColor";
 import { previewUrl, type MediaAsset } from "./types";
 
@@ -683,6 +685,8 @@ export class ClipFrameSource {
   private failedAt = 0;
   private failStreak = 0;
   private failedFor = -1;
+  /** The timer that asks again for a reader waiting on hardware to come back. */
+  private askTimer: ReturnType<typeof setTimeout> | null = null;
   /** The walk ran off the end of the file. Its span is still the truth — there
    * are no frames past its tail to decode — so a reader inside it must not
    * keep restarting a walk that can only end again. */
@@ -1032,7 +1036,9 @@ export class ClipFrameSource {
     } else {
       // A play down the source — a reversed clip — is the backward walk run
       // as a clock: every frame asks a step lower, and the walk keeps the
-      // window under each ask landed before it arrives.
+      // window under each ask landed before it arrives. It asks every tick, so
+      // fills that keep dying are paced like forward walks.
+      if (playing && this.diedLately) return;
       const prev = this.lastAsk;
       this.lastAsk = t;
       const b = this.back;
@@ -1140,6 +1146,8 @@ export class ClipFrameSource {
     this.dropBack(true);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = 0;
+    if (this.askTimer) clearTimeout(this.askTimer);
+    this.askTimer = null;
     // A still's bitmap holds real memory the GC can't see the size of.
     if (this.still && this.still.image instanceof ImageBitmap) this.still.image.close();
     this.still = null;
@@ -1381,20 +1389,65 @@ export class ClipFrameSource {
    * The decoder under a walk died.
    *
    * On hardware, the next walk decides what to read with (decoderLoss.ts), and
-   * the nudge is what sends a paused reader's ask to it. Software failing too
-   * means no decoder here plays the stream: a compat proxy carries it, and the
-   * walks until that lands are paced like any that fail.
+   * the nudge is what sends a paused reader's ask to it. A codec only hardware
+   * reads is asked again at a pace until hardware answers or has refused it.
+   * Software failing too means no decoder here plays the stream, and it is
+   * handed off; the walks until something else lands are paced like any that
+   * fail.
    */
-  private decoderDied(err: unknown, as: DecodedAs | null): void {
-    if (this.closed || !as || !decoderFailed(err)) return;
+  private async decoderDied(err: unknown, as: DecodedAs | null): Promise<void> {
+    const track = this.track;
+    if (this.closed || !as || !track || !decoderFailed(err)) return;
 
-    if (!as.software) {
-      hardwareLost(as.address);
+    if (as.software) {
+      this.walkFailed();
+      this.handOff(as, err);
+      return;
+    }
+
+    const fallback = (await softwareDecodes(track)) ? "software" : "none";
+    const verdict = hardwareLost(as.address, fallback);
+    // The source may have closed, or moved to another file, while it asked.
+    if (this.closed || this.track !== track) return;
+
+    if (fallback === "software") {
       this.onFrame();
       return;
     }
     this.walkFailed();
+    if (verdict === "refused") {
+      this.handOff(as, err);
+      return;
+    }
+    this.askLater();
+  }
+
+  /** Nothing here plays the file this source reads. A preview proxy gives way
+   * to the master, the same picture; a master goes to a compat proxy. */
+  private handOff(as: DecodedAs, err: unknown): void {
+    const proxy = as.file === "proxy" ? as.asset.proxy : undefined;
+    if (proxy && !compatCoverOf(proxy.fileName)) {
+      void import("./mediaProxy").then((m) => m.proxyUndecodable(as.asset));
+      return;
+    }
     void import("./media").then((m) => m.coverRefused(as.asset, "video", err));
+  }
+
+  /** Ask for a repaint in a moment: a paused reader is only asked again on
+   * one, so nothing else would find the decoder back. */
+  private askLater(): void {
+    if (this.askTimer) return;
+    this.askTimer = setTimeout(() => {
+      this.askTimer = null;
+      // The moment that failed is worth a walk again.
+      this.failedFor = -1;
+      this.onFrame();
+    }, RETRY_MS);
+  }
+
+  /** Two walks or more have died in a row, the last of them just now. */
+  private get diedLately(): boolean {
+    return this.failStreak > 1 && performance.now() - this.failedAt < WALK_RETRY_MS;
   }
 
   private walkFailed(): void {
@@ -1459,14 +1512,14 @@ export class ClipFrameSource {
     }
     // A walk that just died is not worth following straight away with another
     // that will die the same way; the ring keeps showing what it has until the
-    // reader is answering again. A reader that has not moved since is worth no
-    // further walks at all — the answer would be the same one, and each attempt
-    // pushes a rough frame and repaints, so a parked playhead over a file that
-    // reads back short costs frames for the rest of the session.
-    if (this.failStreak > 1) {
-      const moved = Math.abs(t - this.failedFor) > SAME;
-      if (!moved || performance.now() - this.failedAt < WALK_RETRY_MS) return;
-    }
+    // reader is answering again. A paused reader that has not moved since is
+    // worth no further walks at all — the answer would be the same one, and
+    // each attempt pushes a rough frame and repaints, so a parked playhead over
+    // a file that reads back short costs frames for the rest of the session. A
+    // play stands still only while it waits for this very picture, so it goes
+    // on asking.
+    const parked = !playing && this.failStreak > 1 && Math.abs(t - this.failedFor) <= SAME;
+    if (parked || this.diedLately) return;
     // A lead is for a playhead that keeps running. A paused reader wants the
     // moment under the pointer, so an intent left over from playback is spent.
     if (!playing) this.hopping = false;
@@ -1717,7 +1770,7 @@ export class ClipFrameSource {
     } catch (err) {
       if (this.back !== b) return;
       this.dropBack();
-      this.decoderDied(err, this.backAs);
+      void this.decoderDied(err, this.backAs);
     }
   }
 
@@ -1867,7 +1920,7 @@ export class ClipFrameSource {
         // A walk already replaced has no say in how the next one reads.
         const current = pulling !== null && this.stream === pulling;
         this.stopStream();
-        if (current) this.decoderDied(err, this.streamAs);
+        if (current) void this.decoderDied(err, this.streamAs);
       } finally {
         ended = true;
         this.drainRun = null;

@@ -662,6 +662,23 @@ const DECODER_FAILURES = new Set(["EncodingError", "OperationError", "InvalidSta
 /** Whether `err` is a decoder failing, which another decoder may get past. */
 export const decoderFailed = (err: unknown) => err instanceof DOMException && DECODER_FAILURES.has(err.name);
 
+const softwareReads = new WeakMap<InputVideoTrack, Promise<boolean>>();
+
+/** Whether this browser has a software decoder for the track. Chrome has none
+ * for HEVC, where a sink asking for software fails on every read. */
+export function softwareDecodes(track: InputVideoTrack): Promise<boolean> {
+  const held = softwareReads.get(track);
+  if (held) return held;
+
+  const ask = (async () => {
+    const config = await track.getDecoderConfig();
+    if (!config) return false;
+    return !!(await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration: "prefer-software" })).supported;
+  })().catch(() => false);
+  softwareReads.set(track, ask);
+  return ask;
+}
+
 /** Opens a read's sink, with the options a second try adds. */
 type OpenSink = (retry?: Pick<FrameSinkOptions, "software">) => FrameCanvasSink;
 

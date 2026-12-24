@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { stubModule } from "@/lib/testing/stubModule";
 import { CHUNK_SIZE } from "./chunkCache";
-import { hasUndecodableVideo, openMedia, probeMediaFile, readMediaFileSize, spsHooks, UnreadableMediaError, urlParallelism, videoTrackOf } from "./mediaRead";
+import { hasUndecodableVideo, openMedia, probeMediaFile, readMediaFileSize, softwareDecodes, spsHooks, UnreadableMediaError, urlParallelism, videoTrackOf } from "./mediaRead";
 
 /** What the stubbed browser decodes; each test sets it. */
 let decodes = { h264: true, aac: true };
@@ -195,6 +195,33 @@ describe("file reads", () => {
       input.dispose();
       warned.mockRestore();
       process.off("unhandledRejection", onRejection);
+    }
+  });
+});
+
+describe("softwareDecodes", () => {
+  /** A browser that reads HEVC on hardware alone, as Chrome does. */
+  const chrome = {
+    isConfigSupported: async (c: VideoDecoderConfig) => ({
+      supported: !(c.codec.startsWith("hvc1") && c.hardwareAcceleration === "prefer-software"),
+    }),
+  };
+  const track = (codec: string | null) =>
+    ({ getDecoderConfig: async () => (codec ? { codec } : null) }) as unknown as Parameters<typeof softwareDecodes>[0];
+
+  test("says which codecs this browser reads without hardware", async () => {
+    const held = Object.getOwnPropertyDescriptor(globalThis, "VideoDecoder");
+    Object.defineProperty(globalThis, "VideoDecoder", { value: chrome, configurable: true });
+    try {
+      expect(await softwareDecodes(track("avc1.640028"))).toBe(true);
+      expect(await softwareDecodes(track("hvc1.2.4.L123.B0"))).toBe(false);
+      expect(await softwareDecodes(track(null))).toBe(false);
+    } finally {
+      if (held) {
+        Object.defineProperty(globalThis, "VideoDecoder", held);
+      } else {
+        delete (globalThis as { VideoDecoder?: unknown }).VideoDecoder;
+      }
     }
   });
 });

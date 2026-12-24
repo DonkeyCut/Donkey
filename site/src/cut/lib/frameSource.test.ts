@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { retimeOf } from "@donkeycut/effects-kit";
 import { stubModule } from "@/lib/testing/stubModule";
 import { DECODE_AHEAD_S, type Timed } from "./frameSource";
@@ -56,6 +56,9 @@ const videoTrackOf = (async (input: FakeInput) => {
 const sinkWalks: { url: string; from: number; height: number; software: boolean }[] = [];
 /** Whether the decoder a walk or a single read opens will die under it. */
 let dies: (software: boolean) => boolean = () => false;
+/** Addresses in a codec this browser reads on hardware alone, as Chrome does
+ * HEVC. */
+const hardwareOnly = new Set<string>();
 const openDecoder = (software: boolean) => {
   if (dies(software)) throw new DOMException("Unsupported configuration.", "OperationError");
 };
@@ -118,14 +121,17 @@ await stubModule<typeof import("./mediaRead")>("./mediaRead", import.meta.url, {
   videoTrackOf,
   frameSink,
   keyframeTimeAt,
+  softwareDecodes: async (track) => !hardwareOnly.has((track as unknown as FakeTrack).url),
 });
 
-/** Proxies a reader reported as unopenable. */
+/** Proxies a reader reported as unopenable, and ones no decoder here plays. */
 const unopenable: MediaAsset[] = [];
+const undecodable: string[] = [];
 await stubModule<typeof import("./mediaProxy")>("./mediaProxy", import.meta.url, {
   proxyUnreadable: (async (a: MediaAsset) => {
     unopenable.push(a);
   }) as never,
+  proxyUndecodable: (a: MediaAsset) => void undecodable.push(a.id),
 });
 
 /** Streams a reader handed to a compat proxy. */
@@ -159,6 +165,8 @@ afterEach(() => {
 const settle = async (rounds = 400) => {
   for (let i = 0; i < rounds; i++) await Promise.resolve();
 };
+
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** A decoded frame at 30fps, as the sink would hand it over. */
 const f = (timestamp: number, duration = 1 / 30): Timed => ({ timestamp, duration });
@@ -1040,6 +1048,8 @@ describe("ClipFrameSource whose decoder dies", () => {
     inputs.length = 0;
     sinkWalks.length = 0;
     handedOff.length = 0;
+    undecodable.length = 0;
+    hardwareOnly.clear();
     gates.clear();
     stall = null;
   });
@@ -1160,5 +1170,128 @@ describe("ClipFrameSource whose decoder dies", () => {
     expect(src.frameAt(0.1)).not.toBeNull();
     expect(sinkWalks.every((w) => !w.software)).toBe(true);
     src.close();
+  });
+
+  test("a play held on a missing picture is asked again, at a pace", async () => {
+    // The engine stops the clock until the picture lands, so every ask names
+    // the same moment.
+    dies = () => true;
+    const src = new ClipFrameSource(asset("held-play"), 360);
+    for (let tick = 0; tick < 30; tick++) {
+      src.want(0.1, true);
+      await settle();
+    }
+    expect(sinkWalks.length).toBeLessThanOrEqual(6);
+
+    dies = () => false;
+    await sleep(300);
+    src.want(0.1, true);
+    await settle();
+    expect(src.frameAt(0.1)).not.toBeNull();
+    src.close();
+  });
+
+  test("a reversed play over a dead stream is paced too", async () => {
+    dies = () => true;
+    const src = new ClipFrameSource(asset("refused-reverse"), 360);
+    for (let tick = 0; tick < 30; tick++) {
+      src.want(5 - tick / 30, true, true);
+      await settle();
+    }
+
+    expect(sinkWalks.length).toBeLessThanOrEqual(6);
+    src.close();
+  });
+
+  test("a codec with no software decoder here waits for hardware to come back", async () => {
+    hardwareOnly.add(asset("hevc-blip").url);
+    let back = false;
+    dies = (software) => software || !back;
+    const { src } = shown("hevc-blip", 4);
+    src.want(4, false);
+    await settle();
+    expect(src.hasExact(4)).toBe(false);
+
+    // Nothing moves the pointer; the reader asks for itself.
+    back = true;
+    await sleep(1100);
+    await settle();
+    expect(src.hasExact(4)).toBe(true);
+    expect(sinkWalks.some((w) => w.software)).toBe(false);
+    expect(handedOff).toEqual([]);
+    src.close();
+  });
+
+  test("a pointer left on its keyframe gets the exact frame when hardware is back", async () => {
+    hardwareOnly.add(asset("hevc-rough").url);
+    let back = false;
+    let opened = 0;
+    // The keyframe's own read is the last one hardware answers.
+    dies = () => opened++ > 0 && !back;
+    const { src } = shown("hevc-rough", 4.2);
+    src.want(4.2, false);
+    await settle();
+    expect(src.frameAt(4.2)!.timestamp).toBe(4);
+    expect(src.hasExact(4.2)).toBe(false);
+
+    back = true;
+    await sleep(1100);
+    await settle();
+    expect(src.hasExact(4.2)).toBe(true);
+    src.close();
+  });
+
+  test("a codec hardware alone reads is handed off once hardware keeps failing", async () => {
+    hardwareOnly.add(asset("hevc-dead").url);
+    dies = () => true;
+    let clock = performance.now();
+    const now = spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const src = new ClipFrameSource(asset("hevc-dead"), 360);
+      const play = async (seconds: number) => {
+        for (let i = 0; i < seconds; i++) {
+          src.want(0.1, true);
+          await settle();
+          clock += 1_000;
+        }
+      };
+      await play(5);
+      expect(handedOff).toEqual([]);
+
+      await play(7);
+      expect(handedOff[0]).toEqual({ id: "hevc-dead", cover: "video" });
+      expect(sinkWalks.some((w) => w.software)).toBe(false);
+      src.close();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("a preview proxy nothing here plays gives way to the master", async () => {
+    dies = () => true;
+    const proxied = (id: string, fileName: string): MediaAsset => ({
+      ...asset(id),
+      proxy: { fileName, sizeBytes: 1 },
+      proxyUrl: `https://example.test/${fileName}`,
+    });
+    const play = async (a: MediaAsset) => {
+      const src = new ClipFrameSource(a, 360);
+      for (let tick = 0; tick < 4; tick++) {
+        src.want(0.1, true);
+        await settle();
+      }
+      src.close();
+    };
+
+    await play(proxied("dead-proxy", "dead-proxy.mp4.light.mp4"));
+    expect(undecodable[0]).toBe("dead-proxy");
+    expect(handedOff).toEqual([]);
+
+    // A sound cover carries the master's own picture, so the master is what
+    // failed.
+    undecodable.length = 0;
+    await play(proxied("dead-cover", "dead-cover.mp4.compat.mp4"));
+    expect(undecodable).toEqual([]);
+    expect(handedOff[0]).toEqual({ id: "dead-cover", cover: "video" });
   });
 });

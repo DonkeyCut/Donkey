@@ -41,7 +41,7 @@ await stubModule<typeof import("./media")>("./media", import.meta.url, {
   enrichAsset: (async (asset: MediaAsset) => void enriched.push(asset.id)) as never,
   uploadProjectMediaTo: (async (_b: unknown, _p: string, _blob: Blob, name: string) => (stored.push(name), name)) as never,
 });
-const { ensureProxy, HEAVY_PROXY_MAX_HEIGHT, needsProxy, proxyUnreadable, useProxyJobs } = await import("./mediaProxy");
+const { ensureProxy, HEAVY_PROXY_MAX_HEIGHT, needsProxy, proxyUndecodable, proxyUnreadable, useProxyJobs } = await import("./mediaProxy");
 const { coveredSrc } = await import("./mediaRead");
 const { useEditor } = await import("./store");
 
@@ -461,6 +461,40 @@ describe("proxyUnreadable", () => {
     await proxyUnreadable(asset, b.api);
     expect(useEditor.getState().assets[0].proxyUrl).toBeUndefined();
     expect(b.calls).toHaveLength(0);
+  });
+});
+
+describe("proxyUndecodable", () => {
+  const held = (id: string) =>
+    h264(id, { proxy: { fileName: `${id}.mp4.light.mp4`, sizeBytes: 3 }, proxyUrl: `https://example.test/${id}.light.mp4` });
+
+  test("the master plays here, and the doc keeps its proxy", () => {
+    const asset = held("deadhevc");
+    useEditor.setState({ projectId: "p", assets: [asset] });
+    proxyUndecodable(asset);
+    expect(useEditor.getState().assets[0].proxyUrl).toBeUndefined();
+    expect(useEditor.getState().assets[0].proxy).toEqual(asset.proxy!);
+  });
+
+  test("a proxy replaced since the reader tried it stays", () => {
+    const asset = held("replaced");
+    useEditor.setState({ projectId: "p", assets: [{ ...asset, proxyUrl: "https://example.test/new.webm" }] });
+    proxyUndecodable(asset);
+    expect(useEditor.getState().assets[0].proxyUrl).toBe("https://example.test/new.webm");
+  });
+
+  test("a cover that lands after it follows the link refresh", async () => {
+    // The master turned out undecodable too, and its cover took the slot.
+    const asset = held("covered");
+    useEditor.setState({ projectId: "p", assets: [asset] });
+    proxyUndecodable(asset);
+    compatNeeds = { covered: "video" };
+    const b = backend("cloud", () => Response.json({ fileName: "covered.mp4.compat.light.webm", sizeBytes: 5 }));
+    await ensureProxy("p", useEditor.getState().assets[0], b.api);
+    compatNeeds = {};
+
+    useEditor.getState().applyMediaUrls(new Map([["covered.mp4.compat.light.webm", "https://x/fresh"]]));
+    expect(useEditor.getState().assets[0].proxyUrl).toBe("https://x/fresh");
   });
 });
 
