@@ -18,6 +18,7 @@ import { enrichAsset, uploadProjectMediaTo } from "./media";
 import { localMediaFile, storedMediaUrl } from "./mediaSync";
 import type { ProjectLink } from "./projectLink";
 import { availableResidencies, backendFor, projectBackend, type Residency } from "./residency";
+import { unverifiedShareError } from "./shareAccess";
 import { useEditor } from "./store";
 import type { MediaAsset, ProjectDoc, ProjectKind, ProjectSummary, ShareFeatures, StoredAsset } from "./types";
 
@@ -152,7 +153,9 @@ async function openTemplate(id: string, link: ProjectLink): Promise<ReferencePro
 async function openReadOnly(backend: CutBackend, link: ProjectLink, answered?: Response): Promise<ReferenceProject> {
   const meta = answered ?? (await backend.fetch("/api/cut/"));
   if (meta.status === 401) throw new Error("Sign in to open that share.");
-  if (meta.status === 403) throw new Error("This account was not invited to that share.");
+  if (meta.status === 403) {
+    throw (await unverifiedShareError(meta)) ?? new Error("This account was not invited to that share.");
+  }
   if (meta.status === 404) throw new Error("That share link does not exist.");
   if (!meta.ok) throw new Error(`Could not open that share (${meta.status}).`);
   const info = await apiJson<{ projectId?: string; features?: ShareFeatures }>(meta);

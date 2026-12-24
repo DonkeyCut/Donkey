@@ -8,6 +8,7 @@ import { collectRefs, normalizeRef, refToken } from "@/cut/lib/assetRef";
 import { readFolder } from "@/cut/lib/folderBrowse";
 import { folderRef, libraryFolderRefs, parseFolderLink, projectFolderRef } from "@/cut/lib/folderReference";
 import { backendFor } from "@/cut/lib/residency";
+import { SHARE_EMAIL_UNVERIFIED } from "@/cut/lib/shareAccess";
 import { useEditor } from "@/cut/lib/store";
 import { attachedAssetsBlock, AI_TOOLS } from "@/cut/server/ai/catalog";
 import { READ_COMMANDS } from "@/clients/chatgpt/server/catalog";
@@ -107,6 +108,8 @@ describe("folder references", () => {
       expect(await readFolder({ link: `https://donkeycut.com/s/library/${token}`, limit: 10 })).toMatchObject({ next: 40, folder_id: "root", share_link: `https://donkeycut.com/s/library/${token}`, folders: [{ reference: { scope: "shared", shareToken: token, folderId: "child" } }] });
       fetch.mockResolvedValue(new Response(null, { status: 403 }));
       await expect(readFolder({ link: `https://donkeycut.com/s/library/${token}`, limit: 10 })).rejects.toThrow("403");
+      fetch.mockResolvedValue(Response.json({ error: "Confirm.", code: SHARE_EMAIL_UNVERIFIED }, { status: 403 }));
+      await expect(readFolder({ link: `https://donkeycut.com/s/library/${token}`, limit: 10 })).rejects.toThrow("connect Google");
     } finally { fetch.mockRestore(); }
   });
   for (const template of [false, true]) test(`a shared ${template ? "template file" : "asset"} registers and downloads without account headers`, async () => {

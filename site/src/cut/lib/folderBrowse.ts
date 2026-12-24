@@ -5,6 +5,7 @@ import { cloudRequest } from "@/cut/lib/backend/cloud";
 import { folderReadSchema, parseFolderLink, type FolderReference } from "@/cut/lib/folderReference";
 import type { LibraryData } from "@/cut/lib/library";
 import type { SharedLibraryPage } from "@/cut/lib/librarySharing";
+import { unverifiedShareError } from "@/cut/lib/shareAccess";
 import { openReference } from "@/cut/lib/projectReference";
 import { backendFor } from "@/cut/lib/residency";
 import { useEditor } from "@/cut/lib/store";
@@ -15,7 +16,9 @@ export async function sharedFolderPage(reference: Extract<FolderReference, { sco
   const params = new URLSearchParams({ offset: String(offset) });
   if (reference.folderId) params.set("folder", reference.folderId);
   const res = await cloudRequest(`/api/cut-shared/library/${encodeURIComponent(reference.shareToken)}?${params}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Could not open the shared folder (${res.status}). Check the link and this account's access.`);
+  if (!res.ok) {
+    throw (await unverifiedShareError(res)) ?? new Error(`Could not open the shared folder (${res.status}). Check the link and this account's access.`);
+  }
   return res.json();
 }
 
