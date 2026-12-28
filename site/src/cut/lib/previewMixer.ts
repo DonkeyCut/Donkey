@@ -1102,6 +1102,13 @@ export class PreviewMixer {
     current: () => boolean,
     due: (end: number) => boolean
   ): Promise<AudioBuffer | null> {
+    // A read disowned while it waited — the voice let go as its file was sized
+    // up — opens nothing: a walk on a released voice is one nothing closes,
+    // holding its file, its decoder and the samples it decoded.
+    if (!current()) {
+      return null;
+    }
+
     const walk = (live.walk ??= openAudioWalk(live.url, sourceFrom, live.out));
     // A walk outlives the read that opened it, so where it stands is its own
     // to say. Anything that moved it — a re-aim, a priming read taken before

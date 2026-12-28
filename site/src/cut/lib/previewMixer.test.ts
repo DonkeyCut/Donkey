@@ -151,10 +151,12 @@ function delivered(sourceTime: number): Promise<void> {
   return new Promise((wake) => waiting.push({ at, wake }));
 }
 
-const walks = { opened: 0, seeks: 0 };
+/** `open` counts the walks opened and not yet closed. */
+const walks = { opened: 0, seeks: 0, open: 0 };
 
 const openAudioWalk = (_url: string, from: number, to?: number) => {
   walks.opened++;
+  walks.open++;
   const end = to ?? CLIP_S;
   // This walk's own false ending, spent on opening: a walk that gives up stays
   // given up, and the walk sent after it reads the file properly.
@@ -205,6 +207,7 @@ const openAudioWalk = (_url: string, from: number, to?: number) => {
       done = false;
     },
     close() {
+      if (!closed) walks.open--;
       closed = true;
     },
   };
@@ -320,6 +323,7 @@ function reset(file: { endEarlyAt?: number; trackEnd?: number } = {}): void {
   waiting.length = 0;
   walks.opened = 0;
   walks.seeks = 0;
+  walks.open = 0;
   reMints.asked = 0;
   decodes.asked = 0;
   wholeReads.asked = 0;
@@ -614,6 +618,47 @@ describe("the preview's sound over a link that only just keeps up", () => {
     expect(walks.opened).toBeGreaterThan(0);
     expect(heard(played, 1, 5)).toBeGreaterThan(0.99);
   });
+
+  // A voice's first read asks whether its file is small enough to hold whole.
+  // A voice let go while that answer was on its way used to open a walk that
+  // nothing closed: a file, a decoder and the samples it had decoded, until
+  // the garbage collector took them.
+  type Mixer = InstanceType<typeof PreviewMixer>;
+  const asks = {
+    "a play": {
+      begin: (mixer: Mixer) => mixer.start(0),
+      ask: (mixer: Mixer, voices: (typeof bed)[]) => mixer.update(mixer.now(), voices),
+    },
+    "a parked playhead": {
+      begin: (mixer: Mixer) => {
+        mixer.start(0);
+        mixer.stop();
+      },
+      ask: (mixer: Mixer, voices: (typeof bed)[]) => mixer.warm(0, voices),
+    },
+  };
+  for (const [name, { begin, ask }] of Object.entries(asks)) {
+    test(`a voice let go while its file is sized up leaves no walk open: ${name}`, async () => {
+      reset();
+      headStart = CLIP_S;
+      const mixer = new PreviewMixer();
+      begin(mixer);
+      liveCtx = (mixer as unknown as { ctx: FakeContext }).ctx;
+      ask(mixer, [bed]);
+      await settle();
+      expect(wholeReads.asked).toBe(1);
+
+      // The clip leaves the cut before the answer lands.
+      ask(mixer, []);
+      for (let i = 0; i < 10; i++) {
+        step();
+        ask(mixer, []);
+        await settle();
+      }
+      expect(walks.open).toBe(0);
+      mixer.dispose();
+    });
+  }
 
   test("a play's clock waits for its device and never steps back", async () => {
     // The failure this is here for: a first play created the context, whose

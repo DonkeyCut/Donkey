@@ -13,17 +13,17 @@ start. A stream whose reader pauses — the preview with its ring full — holds
 about 40 decoded frames, around a gigabyte per stream at 4K.
 
 The patch gives `VideoDecoderWrapper` an `inFlight` count (packets submitted
-minus frames output, reset on flush), reports it as the decoder's queue size,
-and lowers the head start to 16. A read that fails, or whose input is disposed,
-wakes the parked pump, which closes its decoder and queued frames. The edits
-land in the ES module and all three bundles.
+minus frames output), reports it as the decoder's queue size, and lowers the
+head start to 16. A failed read or a disposed input wakes the parked pump,
+which closes its decoder and queued frames, and the audio sinks close every
+sample they drop. The edits land in the ES module and all three bundles.
 
-Delete this patch when upstream's pump counts frames in flight itself: check
-`computeMaxQueueSize` and the pump loops around `getDecodeQueueSize()` in
-`dist/modules/src/media-sink.js` of the new version. Removing it means
-deleting the patch file, this section, the check script, and `patch-package`
-from `postinstall` and `devDependencies`, then running the perf eval's
-playback bucket (`npm run eval:cut-perf -- --bucket playback`).
+Delete it when upstream's pump counts frames in flight: check
+`computeMaxQueueSize` and the pump loops around `getDecodeQueueSize()` in the
+new version's `dist/modules/src/media-sink.js`. Removing it means deleting the
+patch file, this section, the check script and `patch-package` from
+`postinstall` and `devDependencies`, then running
+`npm run eval:cut-perf -- --bucket playback`.
 
 ## @mediabunny/prores: the WASM binary as base64
 
