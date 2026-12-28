@@ -102,6 +102,16 @@ test("a finished tab render clears an error left on its row", async () => {
   ] as never);
 });
 
+test("a completion sent again after its answer was lost answers the same and charges nothing", async () => {
+  job = { id: "j", kind: "export", projectId: "p", outName: "Trip.mp4", state: "done", spec: { client: true } };
+  sizes.set("cut/u/p/exports/Trip.mp4", 50 * MB);
+  const res = await jobsCloud.exportClientComplete("u", post({ jobId: "j" }));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ id: "j", outName: "Trip.mp4" });
+  expect(created).toEqual([]);
+  expect(added).toEqual([]);
+});
+
 test("the tab's heartbeat bumps its own running claim, clamping the ratio", async () => {
   const res = await jobsCloud.exportClientProgress("u", "j", post({ ratio: 1.4 }));
   expect(res.status).toBe(200);

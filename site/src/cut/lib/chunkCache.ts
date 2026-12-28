@@ -72,6 +72,9 @@ const FETCH_ATTEMPTS = 3;
  * times longer. */
 const RETRY_DELAY_MS = 400;
 const RETRY_BACKOFF = 3;
+/** Tries a read gets while a render runs: 16 seconds of pauses in all, the
+ * wait a plain URL read gets (mediaRead.ts). */
+const RENDER_FETCH_ATTEMPTS = 5;
 /** After the store refuses a write, wait this long before asking again. A
  * refusal is a moment's verdict: an eviction elsewhere can free hundreds of
  * megabytes seconds later, and an object that latched off would never notice. */
@@ -534,6 +537,29 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Renders running now. */
+let renders = 0;
+
+/** Tries a read gets before it fails. */
+const fetchAttempts = () => (renders > 0 ? RENDER_FETCH_ATTEMPTS : FETCH_ATTEMPTS);
+
+/**
+ * Run a render, holding reads through a longer outage until it ends.
+ *
+ * The preview wants to hear of a dropped connection early, since it recovers
+ * on its own cadence (frameSource.ts). A render has no such recovery: one
+ * failed read throws away every frame it drew. The two share requests, so the
+ * wait is set here for all of them.
+ */
+export async function withRenderReads<T>(render: () => Promise<T>): Promise<T> {
+  renders++;
+  try {
+    return await render();
+  } finally {
+    renders--;
+  }
+}
+
 async function fetchRange(
   url: string,
   start: number,
@@ -554,11 +580,11 @@ async function fetchRange(
       // A throttle is the exception: the same request answers once the
       // firewall's window has passed.
       const throttled = throttleWait(res);
-      if (res.ok || attempt >= FETCH_ATTEMPTS || (throttled === null && res.status >= 400 && res.status < 500)) return res;
+      if (res.ok || attempt >= fetchAttempts() || (throttled === null && res.status >= 400 && res.status < 500)) return res;
       void res.body?.cancel().catch(() => {});
       wait = throttled ?? delay;
     } catch (err) {
-      if (signal?.aborted || attempt >= FETCH_ATTEMPTS) throw err;
+      if (signal?.aborted || attempt >= fetchAttempts()) throw err;
     }
     await sleep(wait, signal ?? new AbortController().signal);
     delay *= RETRY_BACKOFF;
@@ -584,7 +610,7 @@ async function readBody<T>(
     try {
       return await read(res);
     } catch (err) {
-      if (signal?.aborted || attempt >= FETCH_ATTEMPTS || !fetchDropped(err)) {
+      if (signal?.aborted || attempt >= fetchAttempts() || !fetchDropped(err)) {
         throw err;
       }
     }

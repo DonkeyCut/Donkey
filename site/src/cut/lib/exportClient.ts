@@ -25,6 +25,7 @@ import { downloadFile, downloadFromUrl } from "./download";
 import { bitrateFor, canRenderInBrowser, renderProjectToMp4, renderStemsArchive, type RenderedExport, type RenderTiming, type SourceExportProfile } from "./exportRender";
 import { planStems, type StemDef } from "./stems";
 import { putSigned, putSignedResending } from "./media";
+import { resendDropped } from "./network";
 import { withAssetColors } from "./mediaRead";
 import { renderRemovalPieces } from "./removalVideo";
 import { renderCardPieces } from "./cameraCardVideo";
@@ -1978,11 +1979,15 @@ export async function runBrowserExport(
       }
     }
 
-    const done = await backend.fetch("/api/cut/export/client/complete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jobId }),
-    });
+    // The file is stored by now, and a completion that already landed answers
+    // the same again.
+    const complete = () =>
+      backend.fetch("/api/cut/export/client/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId }),
+      });
+    const done = await resendDropped(complete, { signal: opts.signal });
     const body = await apiJson<{ id?: string }>(done);
     if (!done.ok || !body.id) {
       throw cloudRefusal(done, body) ?? errorFromBody(body, saveFailed());

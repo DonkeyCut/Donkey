@@ -67,6 +67,8 @@ import { sourceExportPlan } from "@/cut/lib/sourceExportPlan";
 import { prepareSourceRemux } from "@/cut/lib/sourceRemux";
 import { deliverySpan, KEYFRAME_INTERVAL_S, videoBitrateFor } from "./exportDelivery";
 import { UserError } from "./userError";
+import { withRenderReads } from "./chunkCache";
+import { resendDropped } from "./network";
 
 /** Audio is written at the rate and width a delivery file wants, rather than
  * the 16 kHz mono a speech model reads. */
@@ -546,7 +548,7 @@ export class ClipReader {
         return null;
       }
       if (this.asset.type === "image") {
-        const blob = await (await fetch(this.url())).blob();
+        const blob = await resendDropped(async () => (await fetch(this.url())).blob());
         const bitmap = await createImageBitmap(blob);
         this.still = {
           kind: "ready",
@@ -1244,7 +1246,15 @@ export function exportFrameAt(from: number, i: number, fps: number): number {
  * before it starts, which is enough for the muxer to reserve the index's space
  * up front and fill it in at the end.
  */
-export async function renderProjectToMp4(
+export function renderProjectToMp4(
+  doc: ExportDoc,
+  settings: ExportSettings,
+  opts: RenderOptions
+): Promise<RenderedExport> {
+  return withRenderReads(() => renderDelivery(doc, settings, opts));
+}
+
+async function renderDelivery(
   doc: ExportDoc,
   settings: ExportSettings,
   opts: RenderOptions
@@ -1532,7 +1542,16 @@ async function encodeDelivery(
  * One stem is rendered at a time, and its WAV streams into the archive a
  * second at a time, so what this holds is one stem's mix.
  */
-export async function renderStemsArchive(
+export function renderStemsArchive(
+  doc: ExportDoc,
+  settings: ExportSettings,
+  stems: StemDef[],
+  opts: Pick<RenderOptions, "resolve" | "signal">
+): Promise<RenderedExport> {
+  return withRenderReads(() => renderStems(doc, settings, stems, opts));
+}
+
+async function renderStems(
   doc: ExportDoc,
   settings: ExportSettings,
   stems: StemDef[],

@@ -14,7 +14,7 @@ import { errorFromBody, replyError, UserError } from "./userError";
 import { encodeWav } from "./cloudTranscribe";
 import { allowance, canvasBytes, holdMemory } from "./memoryBudget";
 import { normalizeLink } from "./link";
-import { ConnectionLostError, fetchDropped } from "./network";
+import { ConnectionLostError, fetchDropped, resendDropped } from "./network";
 import { downloadFromUrl } from "./download";
 import { FONT_RE, LUT_RE } from "./libraryFileType";
 import { markUploadStored, startUpload, uploadInFlight } from "./importQueue";
@@ -355,10 +355,6 @@ export function putSigned(
   });
 }
 
-// The pause before each resend of a PUT the connection dropped, e.g. a Wi-Fi
-// blip or a network switch near the end of a long upload.
-const RESEND_DELAYS_MS = [2000, 5000, 15000];
-
 /** Whether a PUT failed because the connection dropped while the file stayed
  * readable, so the same bytes can go again. */
 function droppedMidway(err: unknown): boolean {
@@ -366,25 +362,6 @@ function droppedMidway(err: unknown): boolean {
     return err.cause instanceof Error && err.cause.name === CONNECTION_DROPPED;
   }
   return fetchDropped(err);
-}
-
-/** Wait `ms`, or reject the moment `signal` aborts. */
-function pauseFor(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const cancelled = () => new DOMException("Upload cancelled.", "AbortError");
-    if (signal?.aborted) {
-      return reject(cancelled());
-    }
-    const stop = () => {
-      clearTimeout(timer);
-      reject(cancelled());
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", stop);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", stop, { once: true });
-  });
 }
 
 /** `putSigned` for bytes that took minutes to make, e.g. a rendered export.
@@ -397,17 +374,7 @@ export async function putSignedResending(
   mime?: string,
   opts?: { onProgress?: (fraction: number) => void; signal?: AbortSignal }
 ): Promise<void> {
-  for (const delay of RESEND_DELAYS_MS) {
-    try {
-      return await putSigned(url, file, mime, opts);
-    } catch (err) {
-      if (!droppedMidway(err)) {
-        throw err;
-      }
-      await pauseFor(delay, opts?.signal);
-    }
-  }
-  return putSigned(url, file, mime, opts);
+  return resendDropped(() => putSigned(url, file, mime, opts), { signal: opts?.signal, dropped: droppedMidway });
 }
 
 /** A multipart POST with upload progress and a cancel, answering the stored

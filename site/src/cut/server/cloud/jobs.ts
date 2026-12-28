@@ -716,6 +716,8 @@ export const jobsCloud = {
       }
       if (row.state === "canceled") return err(new UserError("export_canceled", "Export canceled."), 400);
       const { projectId, outName } = row;
+      // Already registered: the tab asks again when the first answer was lost.
+      if (row.state === "done") return Response.json({ id: row.id, outName });
       const key = projectExportKey(userId, projectId, outName);
       const object = await head(key);
       if (!object) return err(new UserError("export_not_uploaded", "The export was not uploaded."), 400);

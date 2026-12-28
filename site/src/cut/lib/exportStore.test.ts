@@ -342,6 +342,44 @@ test("a cloud tab render canceled from another dock ends there: no report, no wo
   expect(useExports.getState().rendering).toEqual([]);
 });
 
+test("a cloud tab render whose completion drops asks again and keeps its file", async () => {
+  const asked: string[] = [];
+  const mode = spyOn(backend, "getBackend").mockReturnValue({
+    ...exportBackend("cloud"),
+    fetch: async (path: string) => {
+      asked.push(path);
+      if (path.endsWith("/presign")) {
+        return Response.json({ jobId: "claimed", url: "https://storage.test/put", outName: "export.mp4", type: "video/mp4" });
+      }
+      if (path.endsWith("/complete") && asked.filter((p) => p === path).length === 1) {
+        throw new TypeError("Failed to fetch");
+      }
+      return Response.json({ id: "claimed" });
+    },
+  });
+  const probe = spyOn(exportRender, "canRenderInBrowser").mockResolvedValue(true);
+  const render = spyOn(exportRender, "renderProjectToMp4").mockResolvedValue({
+    file: new File(["mp4"], "export.mp4"), discard: async () => {},
+  } as Awaited<ReturnType<typeof exportRender.renderProjectToMp4>>);
+  const upload = spyOn(media, "putSignedResending").mockResolvedValue(undefined);
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+    queueMicrotask(run);
+    return 0;
+  }) as unknown as typeof setTimeout);
+  restores.push(
+    () => mode.mockRestore(), () => probe.mockRestore(), () => render.mockRestore(), () => upload.mockRestore(), () => timers.mockRestore(),
+  );
+  const reports = sinkReports();
+  const events = captured();
+  feed();
+
+  await useExports.getState().start("project", oneClip, { width: 1280, height: 720, ...EXPORT_PRESETS[0].settings });
+  expect(asked.filter((p) => p.endsWith("/complete")).length).toBe(2);
+  expect(asked).not.toContain("/api/cut/export");
+  expect(reports).toEqual([]);
+  expect(events.finished()).toMatchObject({ result: "done", renderer: "tab" });
+});
+
 test("a borrowed worker render the person cancels leaves no row and no report", async () => {
   const mode = spyOn(backend, "getBackend").mockReturnValue(exportBackend("browser"));
   const probe = spyOn(exportRender, "canRenderInBrowser").mockResolvedValue(false);
