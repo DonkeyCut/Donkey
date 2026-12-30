@@ -4,14 +4,17 @@ import { claimAudioEncoder } from "@/lib/testing/claimAudioEncoder";
 import { EXPORT_PRESETS, presetSettings } from "./exportClient";
 import { canRenderInBrowser, renderProjectToMp4 } from "./exportRender";
 import { installSkiaRaster } from "./headless/skiaRaster";
+import { setRasterFactory } from "./raster";
 import type { ExportDoc } from "./renderSnapshot";
 import type { AudioClip, MediaAsset, Overlay } from "./types";
 
 // A machine's hardware encoder that passes the support check and then gives
 // out mid-render, saying only "Encoding error.": the tab renders the file
-// again on the software encoder. An encoder whose top frame rate is below the
-// export's never opens, and the support check says so up front. An AAC encoder
-// the browser claims and then refuses to open is found by opening it.
+// again on the software encoder. A graphics process that dies takes the
+// canvases with it, so the file is drawn again. An encoder whose top frame
+// rate is below the export's never opens, and the support check says so up
+// front. An AAC encoder the browser claims and then refuses to open is found
+// by opening it.
 
 const FPS = 30;
 const SECONDS = 1;
@@ -20,9 +23,16 @@ const GOOD_FRAMES = 5;
 /** A Baseline avcC with one SPS and one PPS, enough for the muxer. */
 const AVCC = new Uint8Array([1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 2, 0x68, 0xce]);
 
-/** What this test's machine does: which failure its hardware encoder dies
- * with, whether it has a software one, and the fastest rate its encoders take. */
-const machine = { failure: null as Error | null, software: true, maxFps: Infinity };
+/** What this test's machine does: which failure its encoder dies with and in
+ * which of them, whether it has a software one, and the fastest rate its
+ * encoders take. */
+const machine = { failure: null as Error | null, failsIn: "hardware" as "hardware" | "both", software: true, maxFps: Infinity };
+/** How many passes the graphics process dies in, counted from the first, and
+ * what the encoder says when it does: Chrome's encoder either fails to read
+ * the frame back or carries on over a blank canvas. */
+const graphics = { deaths: 0, failure: null as Error | null };
+/** What each live canvas runs when the graphics process dies. */
+let onContextLost: (() => void)[] = [];
 /** The acceleration each encoder was opened with, in order. */
 let opened: string[] = [];
 
@@ -43,8 +53,18 @@ class MachineEncoder extends CustomVideoEncoder {
   }
 
   encode(sample: VideoSample): void {
+    if (this.frames === GOOD_FRAMES && graphics.deaths > 0) {
+      graphics.deaths--;
+      this.frames++;
+      onContextLost.splice(0).forEach((lose) => lose());
+      if (graphics.failure) {
+        throw graphics.failure;
+      }
+      return;
+    }
+
     const software = this.config.hardwareAcceleration === "prefer-software";
-    if (!software && machine.failure && this.frames >= GOOD_FRAMES) {
+    if ((!software || machine.failsIn === "both") && machine.failure && this.frames >= GOOD_FRAMES) {
       throw machine.failure;
     }
 
@@ -105,6 +125,19 @@ const render = (size: { width: number; height: number } = settings) => {
 
 beforeAll(async () => {
   expect(await installSkiaRaster()).toBe(true);
+  // Skia has no graphics process to lose, so its canvases learn the event here.
+  const skia = setRasterFactory({} as Parameters<typeof setRasterFactory>[0]);
+  setRasterFactory({
+    ...skia,
+    createCanvas: (w, h) =>
+      Object.assign(skia.createCanvas(w, h), {
+        addEventListener: (type: string, listener: () => void) => {
+          if (type === "contextlost") {
+            onContextLost.push(listener);
+          }
+        },
+      }),
+  });
   Object.defineProperty(navigator, "storage", { configurable: true, value: { getDirectory: async () => scratchDir } });
   // The cut is silent, so the mix opens a context and renders nothing in it.
   (globalThis as Record<string, unknown>).OfflineAudioContext ??= class {};
@@ -117,8 +150,12 @@ beforeAll(async () => {
 
 beforeEach(() => {
   machine.failure = null;
+  machine.failsIn = "hardware";
   machine.software = true;
   machine.maxFps = Infinity;
+  graphics.deaths = 0;
+  graphics.failure = null;
+  onContextLost = [];
   opened = [];
   scratch.clear();
 });
@@ -149,6 +186,56 @@ test("a browser with no software encoder reports the hardware's failure", async 
   await expect(render({ width: 640, height: 360 })).rejects.toMatchObject({ cause: machine.failure });
   expect(opened).toEqual(["no-preference"]);
   expect(scratch.size).toBe(0);
+});
+
+test("a software encode that loses the graphics process draws the file again", async () => {
+  // The first pass dies on the hardware encoder and the second reading a
+  // frame back, both of which Chrome words the same way.
+  graphics.deaths = 2;
+  graphics.failure = new DOMException("Encoding error.", "OperationError");
+
+  const { file, frames } = await render();
+
+  expect(opened).toEqual(["no-preference", "prefer-software", "prefer-software"]);
+  expect(frames).toBe(FPS * SECONDS);
+  expect([...scratch]).toEqual([file.name]);
+});
+
+test("a pass whose canvas went blank under a working encoder is drawn again", async () => {
+  graphics.deaths = 1;
+
+  const { file, frames } = await render();
+
+  expect(opened).toEqual(["no-preference", "prefer-software"]);
+  expect(frames).toBe(FPS * SECONDS);
+  expect([...scratch]).toEqual([file.name]);
+});
+
+test("a lost graphics process starts the hardware encoder again where there is no software one", async () => {
+  graphics.deaths = 1;
+  machine.software = false;
+
+  const { frames } = await render({ width: 560, height: 316 });
+
+  expect(opened).toEqual(["no-preference", "no-preference"]);
+  expect(frames).toBe(FPS * SECONDS);
+});
+
+test("a graphics process that keeps dying ends the render", async () => {
+  graphics.deaths = Infinity;
+  graphics.failure = new DOMException("Encoding error.", "OperationError");
+
+  await expect(render()).rejects.toMatchObject({ name: "GraphicsLostError" });
+  expect(opened).toEqual(["no-preference", "prefer-software", "prefer-software"]);
+  expect(scratch.size).toBe(0);
+});
+
+test("a software encoder that fails with the graphics up ends the render", async () => {
+  machine.failure = new DOMException("Encoding error.", "OperationError");
+  machine.failsIn = "both";
+
+  await expect(render()).rejects.toMatchObject({ name: "EncoderFailedError", cause: machine.failure });
+  expect(opened).toEqual(["no-preference", "prefer-software"]);
 });
 
 test("a failure that is not the encoder's ends the render", async () => {

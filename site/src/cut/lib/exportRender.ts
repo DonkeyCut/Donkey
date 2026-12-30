@@ -249,7 +249,7 @@ export function bitrateFor(settings: ExportSettings): number {
  */
 async function encodableVideo(
   settings: ExportSettings,
-  hardwareAcceleration: "no-preference" | "prefer-software"
+  hardwareAcceleration: EncodeAcceleration
 ): Promise<VideoCodec | null> {
   const codec = deliveryVideoCodec(settings);
   if (!codec) {
@@ -1343,22 +1343,36 @@ async function renderDelivery(
   }
 
   const job: EncodeJob = { doc, settings, opts, stop, codec, from, span, mix, audioMs: performance.now() - audioStart };
-  try {
-    return await encodeDelivery(job, "no-preference");
-  } catch (err) {
-    if (!(err instanceof EncoderFailedError)) {
-      throw err;
-    }
-    stop();
+  let acceleration: EncodeAcceleration = "no-preference";
+  for (let restarts = 0; ; restarts++) {
+    try {
+      return await encodeDelivery(job, acceleration);
+    } catch (err) {
+      const graphicsLost = err instanceof GraphicsLostError;
+      if (restarts === MAX_RESTARTS || !(graphicsLost || err instanceof EncoderFailedError)) {
+        throw err;
+      }
+      stop();
 
-    // A codec with no software encoder here (HEVC in Chrome) hands the render on.
-    if (!(await encodableVideo(settings, "prefer-software"))) {
-      throw err;
+      // Lost graphics spoil a pass on either encoder. An encoder that failed by
+      // itself is only worth leaving for the software one, and a codec with
+      // none here (HEVC in Chrome) hands the render on.
+      const software = (await encodableVideo(settings, "prefer-software")) !== null;
+      if (!graphicsLost && (!software || acceleration === "prefer-software")) {
+        throw err;
+      }
+      acceleration = software ? "prefer-software" : "no-preference";
+      console.warn(`[cut] the export starts again (${acceleration})`, err);
     }
-    console.warn("[cut] the video encoder failed; the export starts again in software", err.cause);
   }
-  return encodeDelivery(job, "prefer-software");
 }
+
+/** Which encoder a pass opens: the browser's pick, or the software one. */
+type EncodeAcceleration = "no-preference" | "prefer-software";
+
+/** Passes after the first: one for a lost hardware encoder, and one more for a
+ * graphics process that dies under the software pass. */
+const MAX_RESTARTS = 2;
 
 /** The names a WebCodecs encoder fails under mid-stream: EncodingError in the
  * spec, OperationError in Chrome. A full disk and a cancel have their own. */
@@ -1368,6 +1382,30 @@ const ENCODER_FAILURES = new Set(["EncodingError", "OperationError"]);
  * threw. */
 class EncoderFailedError extends Error {
   override name = "EncoderFailedError";
+}
+
+/**
+ * The browser's graphics process died under a pass, and the canvases it held
+ * went blank. The software encoder needs it too, to read each frame off the
+ * canvas: Chrome fails that read as "Encoding error.", or goes on and encodes
+ * blank frames. `cause` is what the pass threw, if it threw.
+ */
+class GraphicsLostError extends Error {
+  override name = "GraphicsLostError";
+
+  constructor(cause?: unknown) {
+    super("The browser's graphics process stopped during the render.", { cause });
+  }
+}
+
+/** Whether the graphics process has died since `canvas` was made. A server
+ * canvas has none to lose and takes no listener. */
+function watchGraphics(canvas: RasterSurface): () => boolean {
+  let lost = false;
+  (canvas as Partial<EventTarget>).addEventListener?.("contextlost", () => {
+    lost = true;
+  });
+  return () => lost;
 }
 
 /** What an encode step threw, marked when it was the encoder that failed. */
@@ -1396,11 +1434,11 @@ interface EncodeJob {
  *
  * A hardware encoder can pass the support check and still give out partway: a
  * driver fault, a graphics process that restarted. Frames from two encoders
- * can't share a track, so the caller runs this again on the software encoder.
+ * can't share a track, so the caller runs this again from the first frame.
  */
 async function encodeDelivery(
   job: EncodeJob,
-  hardwareAcceleration: "no-preference" | "prefer-software"
+  hardwareAcceleration: EncodeAcceleration
 ): Promise<RenderedExport> {
   const { doc, settings, stop, codec, from, span, mix } = job;
   const { resolve, onProgress, onTiming } = job.opts;
@@ -1409,6 +1447,7 @@ async function encodeDelivery(
   const timing: RenderTiming = { frames: 0, spanSec: span, audioMs: job.audioMs, prepareMs: 0, drawMs: 0, decodeMs: 0, encodeMs: 0, finalizeMs: 0 };
 
   const canvas = createRasterCanvas(settings.width, settings.height);
+  const graphicsLost = watchGraphics(canvas);
   // Elements shorter than an output frame widen onto the one they hold.
   const painter = new FramePainter({ ...doc, overlays: holdOverlays(doc.overlays, settings.fps) }, canvas, resolve, settings.fps);
 
@@ -1493,6 +1532,9 @@ async function encodeDelivery(
       } catch (err) {
         throw encodeFailure(err);
       }
+      if (graphicsLost()) {
+        throw new GraphicsLostError();
+      }
       timing.drawMs += drawn - drawStart;
       timing.encodeMs += performance.now() - drawn;
       if (i % 15 === 0) {
@@ -1512,6 +1554,9 @@ async function encodeDelivery(
     } catch (err) {
       throw encodeFailure(err);
     }
+    if (graphicsLost()) {
+      throw new GraphicsLostError();
+    }
     timing.finalizeMs = performance.now() - finalizeStart;
     timing.frames = frames;
     onTiming?.({
@@ -1528,7 +1573,8 @@ async function encodeDelivery(
   } catch (err) {
     await output.cancel().catch(() => {});
     await discard();
-    throw err;
+    // Whatever a pass dies of once its canvases are gone, a fresh one clears.
+    throw graphicsLost() && !(err instanceof GraphicsLostError) ? new GraphicsLostError(err) : err;
   } finally {
     painter.dispose();
   }
