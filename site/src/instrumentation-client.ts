@@ -150,6 +150,19 @@ const cancellation = (item: { type?: string; value?: string }) =>
 const evaluatedSyntaxError = (item: { type?: string; value?: string; stacktrace?: { frames?: unknown[] } }) =>
   item?.type === "SyntaxError" && !item.stacktrace?.frames?.length && !/JSON/.test(item.value ?? "");
 
+// How Safari words a failed call to the browser API only extensions have; the
+// reason after it is in the visitor's language.
+const EXTENSION_CALL = /^Invalid call to runtime\.\w+\(\)/;
+
+/**
+ * Whether this exception is a browser extension failing to reach its own
+ * parts. A Safari extension asks its companion app for data through
+ * runtime.sendNativeMessage(), and the rejection lands on the page with no
+ * stack when that app doesn't answer. Nothing this site ships calls that API.
+ */
+const extensionCall = (item: { value?: string }) =>
+  typeof item?.value === "string" && EXTENSION_CALL.test(item.value);
+
 // A tab left open across a deploy recovers from the old build's missing chunks.
 const chunkReloading = process.env.NODE_ENV === "production" ? reloadOnChunkError(window) : () => false;
 
@@ -195,7 +208,8 @@ if (process.env.NEXT_PUBLIC_POSTHOG_KEY && process.env.NODE_ENV === "production"
             droppedFetch(list[0]) ||
             cancellation(list[0]) ||
             recoveredChunk(list[0]) ||
-            evaluatedSyntaxError(list[0])
+            evaluatedSyntaxError(list[0]) ||
+            extensionCall(list[0])
           ) {
             return null;
           }

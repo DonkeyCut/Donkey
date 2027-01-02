@@ -86,6 +86,24 @@ describe("before_send", () => {
     expect(beforeSend(exception(bridge))).toBeNull();
   });
 
+  test("drops a browser extension's failed call to its own app", () => {
+    // Safari words the call in English and the reason in the visitor's language.
+    const extension = {
+      type: "Error",
+      value:
+        "Invalid call to runtime.sendNativeMessage(). L’opération n’a pas pu s’achever. (SFErrorDomain erreur 3.).",
+    };
+
+    expect(beforeSend(exception(extension))).toBeNull();
+  });
+
+  test("keeps a worded report whose cause is an extension's failed call", () => {
+    const report = { type: "Error", value: "[cut] export failed" };
+    const cause = { type: "Error", value: "Invalid call to runtime.sendMessage(). Tab not found." };
+
+    expect(beforeSend(exception(report, cause))).not.toBeNull();
+  });
+
   test("drops a failed chunk load once a reload recovers it", () => {
     const chunk = {
       type: "ChunkLoadError",
